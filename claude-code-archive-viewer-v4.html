@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Code Archive Viewer</title>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#f5efe8; --panel:#fffaf5; --panel2:#efe4d8; --text:#302923;
+    --muted:#82766c; --line:#ded0c4; --accent:#b76543; --accent2:#8e4e36;
+    --user:#ead7c6; --assistant:#fffdf9; --tool:#f3eadf; --think:#eee9f5;
+    --danger:#a53b3b; --shadow:0 10px 30px rgba(63,43,30,.08);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#1d1a18; --panel:#27221f; --panel2:#342c27; --text:#f0e7df;
+      --muted:#b2a49a; --line:#493c34; --accent:#e69a74; --accent2:#f2b08f;
+      --user:#49382e; --assistant:#2a2521; --tool:#332d28; --think:#302d39;
+      --danger:#ff8f8f; --shadow:0 10px 30px rgba(0,0,0,.2);
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.55 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif;background:var(--bg);color:var(--text)}
+  button,input{font:inherit}
+  button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  .app{display:grid;grid-template-columns:320px minmax(0,1fr);height:100vh}
+  aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-width:0}
+  header{padding:18px;border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0 0 4px}.sub{color:var(--muted);font-size:12px}
+  .import{padding:14px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .drop{border:1.5px dashed var(--line);border-radius:12px;padding:12px;text-align:center;color:var(--muted);transition:.15s}
+  .drop.drag{border-color:var(--accent);background:var(--panel2);color:var(--text)}
+  .folder-status{font-size:11px;color:var(--muted);line-height:1.45}
+  .folder-status.ok{color:var(--accent2)}
+  .folder-status.warn{color:var(--danger)}
+  .search{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:9px 11px;outline:none}
+  .search:focus{border-color:var(--accent)}
+  .sessions{overflow:auto;flex:1;padding:8px}
+  .session{padding:10px 11px;border-radius:11px;cursor:pointer;border:1px solid transparent;margin-bottom:4px}
+  .session:hover{background:var(--panel2)} .session.active{background:var(--panel2);border-color:var(--line)}
+  .session-title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .session-meta{font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  main{min-width:0;display:flex;flex-direction:column}
+  .toolbar{padding:12px 18px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--panel) 92%,transparent);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .toolbar .title{font-weight:800;min-width:180px;flex:1}
+  label.toggle{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;cursor:pointer}
+  .chat{overflow:auto;flex:1;padding:24px max(18px,calc((100% - 900px)/2))}
+  .empty{height:100%;display:grid;place-items:center;color:var(--muted);text-align:center;padding:30px}
+  .bubble{max-width:850px;margin:0 0 15px;border:1px solid var(--line);border-radius:16px;padding:13px 15px;background:var(--assistant);box-shadow:var(--shadow)}
+  .bubble.user{margin-left:auto;background:var(--user);max-width:760px}
+  .meta{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;margin-bottom:7px}
+  .role{font-weight:800;color:var(--text)}
+  .content{overflow-wrap:anywhere}
+  .content > :first-child{margin-top:0}
+  .content > :last-child{margin-bottom:0}
+  .content p{margin:.55em 0}
+  .content h1,.content h2,.content h3,.content h4,.content h5,.content h6{
+    line-height:1.25;margin:1em 0 .45em;font-weight:800
+  }
+  .content h1{font-size:1.55em}
+  .content h2{font-size:1.35em;border-bottom:1px solid var(--line);padding-bottom:.25em}
+  .content h3{font-size:1.18em}
+  .content h4,.content h5,.content h6{font-size:1.05em}
+  .content ul,.content ol{margin:.5em 0;padding-left:1.65em}
+  .content li{margin:.18em 0}
+  .content blockquote{
+    margin:.7em 0;padding:.1em 0 .1em 1em;border-left:4px solid var(--accent);
+    color:var(--muted)
+  }
+  .content blockquote p{margin:.35em 0}
+  .content hr{border:0;border-top:1px solid var(--line);margin:1.1em 0}
+  .content code{
+    font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    background:color-mix(in srgb,var(--panel2) 75%,transparent);
+    border-radius:5px;padding:.08em .35em;font-size:.92em
+  }
+  .content pre{
+    white-space:pre;overflow:auto;background:color-mix(in srgb,var(--bg) 80%,#000 4%);
+    padding:12px;border-radius:9px;border:1px solid var(--line);margin:.7em 0
+  }
+  .content pre code{background:none;padding:0;font-size:12px}
+  .content a{color:var(--accent2);text-decoration-thickness:1px;text-underline-offset:2px}
+  .content table{border-collapse:collapse;display:block;max-width:100%;overflow:auto;margin:.75em 0}
+  .content th,.content td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  .content th{background:var(--panel2);font-weight:750}
+  .content img{max-width:100%;height:auto;border-radius:8px;cursor:zoom-in}
+  .img{cursor:zoom-in}
+  .lightbox{
+    position:fixed;inset:0;z-index:9999;
+    display:none;align-items:center;justify-content:center;
+    background:rgba(0,0,0,.82);
+    padding:24px;
+    backdrop-filter:blur(2px);
+  }
+  .lightbox.open{display:flex}
+  .lightbox img{
+    max-width:min(96vw,1800px);
+    max-height:94vh;
+    object-fit:contain;
+    border-radius:10px;
+    box-shadow:0 18px 60px rgba(0,0,0,.45);
+    cursor:zoom-out;
+  }
+  .lightbox-hint{
+    position:fixed;bottom:14px;left:50%;transform:translateX(-50%);
+    color:#fff;background:rgba(0,0,0,.45);
+    border-radius:999px;padding:5px 10px;font-size:11px;
+    pointer-events:none;
+  }
+  .content .task-list{list-style:none;padding-left:.25em}
+  .content .task-list input{margin-right:.45em}
+  details.card{max-width:850px;margin:0 0 10px;border:1px solid var(--line);border-radius:12px;background:var(--tool);overflow:hidden}
+  details.card.thinking{background:var(--think)}
+  details.card summary{cursor:pointer;padding:9px 12px;font-weight:700}
+  details.card .inside{border-top:1px solid var(--line);padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;max-height:480px;overflow:auto}
+  .file-edit{max-width:850px;margin:0 0 10px;padding:9px 12px;border-left:3px solid var(--accent);background:var(--tool);border-radius:8px;font-size:12px}
+  .img{max-width:min(520px,100%);border-radius:10px;border:1px solid var(--line);display:block;margin-top:8px}
+  .badge{font-size:10px;border:1px solid var(--line);border-radius:999px;padding:2px 6px;color:var(--muted)}
+  .warn{color:var(--danger)}
+  @media(max-width:760px){
+    .app{grid-template-columns:1fr}.app.show-chat aside{display:none}.app:not(.show-chat) main{display:none}
+    .chat{padding:16px}.toolbar{padding:10px}
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside>
+    <header>
+      <h1>Claude Code Archive</h1>
+      <div class="sub">純本機解析，不上傳任何對話資料。</div>
+    </header>
+    <div class="import">
+      <div class="row">
+        <button id="pickFiles">選擇 JSONL</button>
+        <button id="pickFolder">選擇資料夾</button>
+        <button id="rememberFolder" hidden>連結並記住資料夾</button>
+        <button id="forgetFolder" hidden>忘記資料夾</button>
+      </div>
+      <input id="files" type="file" accept=".jsonl,application/json" multiple hidden>
+      <input id="folder" type="file" webkitdirectory multiple hidden>
+      <div class="folder-status" id="folderStatus"></div>
+      <div class="drop" id="drop">把 .jsonl 拖進來</div>
+      <input class="search" id="sessionSearch" placeholder="搜尋對話標題／專案路徑…">
+    </div>
+    <div class="sessions" id="sessions"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <button id="back" style="display:none">← 對話</button>
+      <div class="title" id="chatTitle">尚未載入對話</div>
+      <input class="search" id="messageSearch" style="max-width:250px" placeholder="搜尋目前對話…">
+      <label class="toggle"><input type="checkbox" id="showTools"> 工具紀錄</label>
+      <label class="toggle"><input type="checkbox" id="showThinking"> Thinking</label>
+      <label class="toggle"><input type="checkbox" id="showEdits"> 檔案編輯</label>
+    </div>
+    <div class="chat" id="chat"><div class="empty">丟一份 Claude Code 的 <code>.jsonl</code> 進來就能看。<br>也可以一次選整個資料夾。</div></div>
+  </main>
+</div>
+
+<div class="lightbox" id="lightbox" aria-hidden="true">
+  <img id="lightboxImage" alt="">
+  <div class="lightbox-hint">點擊空白處或按 Esc 關閉</div>
+</div>
+
+<script>
+'use strict';
+
+const $ = s => document.querySelector(s);
+const state = { sessions:new Map(), active:null };
+let importSeq = 0;
+
+const FS_DB_NAME = 'claude-code-archive-viewer';
+const FS_DB_STORE = 'settings';
+const FS_HANDLE_KEY = 'rememberedDirectoryHandle';
+const supportsRememberedFolder =
+  'showDirectoryPicker' in window &&
+  'indexedDB' in window;
+
+
+function openLightbox(src, alt=''){
+  if(!src) return;
+  const box=$('#lightbox');
+  const img=$('#lightboxImage');
+  img.src=src;
+  img.alt=alt || '放大圖片';
+  box.classList.add('open');
+  box.setAttribute('aria-hidden','false');
+  document.body.style.overflow='hidden';
+}
+
+function closeLightbox(){
+  const box=$('#lightbox');
+  if(!box.classList.contains('open')) return;
+  box.classList.remove('open');
+  box.setAttribute('aria-hidden','true');
+  $('#lightboxImage').src='';
+  document.body.style.overflow='';
+}
+
+function setFolderStatus(text='', kind=''){
+  const el=$('#folderStatus');
+  el.textContent=text;
+  el.className='folder-status'+(kind ? ' '+kind : '');
+}
+
+function openSettingsDB(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(FS_DB_NAME,1);
+    req.onupgradeneeded=()=>{
+      const db=req.result;
+      if(!db.objectStoreNames.contains(FS_DB_STORE)){
+        db.createObjectStore(FS_DB_STORE);
+      }
+    };
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+}
+async function dbGet(key){
+  const db=await openSettingsDB();
+  return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(FS_DB_STORE,'readonly');
+    const req=tx.objectStore(FS_DB_STORE).get(key);
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  }).finally(()=>db.close());
+}
+async function dbSet(key,value){
+  const db=await openSettingsDB();
+  return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(FS_DB_STORE,'readwrite');
+    tx.objectStore(FS_DB_STORE).put(value,key);
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  }).finally(()=>db.close());
+}
+async function dbDelete(key){
+  const db=await openSettingsDB();
+  return await new Promise((resolve,reject)=>{
+    const tx=db.transaction(FS_DB_STORE,'readwrite');
+    tx.objectStore(FS_DB_STORE).delete(key);
+    tx.oncomplete=()=>resolve();
+    tx.onerror=()=>reject(tx.error);
+  }).finally(()=>db.close());
+}
+
+function resetSessions(){
+  state.sessions.clear();
+  state.active=null;
+  importSeq=0;
+  $('#chatTitle').textContent='尚未載入對話';
+  $('#chat').innerHTML='<div class="empty">尚未載入對話。</div>';
+}
+
+async function collectJsonlFiles(dirHandle, prefix=''){
+  const files=[];
+  for await (const [name, handle] of dirHandle.entries()){
+    const rel=prefix ? `${prefix}/${name}` : name;
+    if(handle.kind==='file'){
+      if(name.toLowerCase().endsWith('.jsonl')){
+        const file=await handle.getFile();
+        try{ Object.defineProperty(file,'__relativePath',{value:rel,configurable:true}); }
+        catch{ file.__relativePath=rel; }
+        files.push(file);
+      }
+    }else if(handle.kind==='directory'){
+      files.push(...await collectJsonlFiles(handle,rel));
+    }
+  }
+  return files;
+}
+
+async function loadRememberedDirectory(handle, {replace=true}={}){
+  setFolderStatus(`正在讀取「${handle.name}」…`);
+  const files=await collectJsonlFiles(handle);
+  if(!files.length){
+    if(replace) resetSessions();
+    renderSessions();
+    setFolderStatus(`「${handle.name}」裡沒有找到 .jsonl。`,'warn');
+    return;
+  }
+  await parseFiles(files,{replace});
+  setFolderStatus(`已連結「${handle.name}」：${files.length} 個 JSONL。`,'ok');
+}
+
+async function restoreRememberedDirectory(){
+  if(!supportsRememberedFolder){
+    setFolderStatus('此瀏覽器不支援「記住並自動重讀資料夾」；仍可使用一般的「選擇資料夾」。');
+    return;
+  }
+  $('#rememberFolder').hidden=false;
+  let handle;
+  try{ handle=await dbGet(FS_HANDLE_KEY); }catch{}
+  if(!handle){
+    setFolderStatus('可用「連結並記住資料夾」讓支援的瀏覽器下次自動載入。');
+    return;
+  }
+  $('#forgetFolder').hidden=false;
+  try{
+    const permission=await handle.queryPermission({mode:'read'});
+    if(permission==='granted'){
+      await loadRememberedDirectory(handle,{replace:true});
+    }else{
+      $('#rememberFolder').textContent='重新授權資料夾';
+      setFolderStatus(`已記住「${handle.name}」，但瀏覽器需要你按一次「重新授權資料夾」。`);
+    }
+  }catch(err){
+    setFolderStatus('讀取已記住的資料夾設定失敗；可以重新連結一次。','warn');
+  }
+}
+
+async function chooseRememberedDirectory(){
+  try{
+    let handle=await dbGet(FS_HANDLE_KEY).catch(()=>null);
+    if(handle){
+      let permission=await handle.queryPermission({mode:'read'});
+      if(permission!=='granted'){
+        permission=await handle.requestPermission({mode:'read'});
+      }
+      if(permission==='granted'){
+        await loadRememberedDirectory(handle,{replace:true});
+        $('#forgetFolder').hidden=false;
+        $('#rememberFolder').textContent='更換記住的資料夾';
+        return;
+      }
+    }
+
+    handle=await window.showDirectoryPicker({
+      id:'claude-code-archive-folder',
+      mode:'read'
+    });
+    await dbSet(FS_HANDLE_KEY,handle);
+    $('#forgetFolder').hidden=false;
+    $('#rememberFolder').textContent='更換記住的資料夾';
+    await loadRememberedDirectory(handle,{replace:true});
+  }catch(err){
+    if(err?.name!=='AbortError'){
+      console.error(err);
+      setFolderStatus('無法連結資料夾；請改用一般「選擇資料夾」。','warn');
+    }
+  }
+}
+
+async function forgetRememberedDirectory(){
+  try{ await dbDelete(FS_HANDLE_KEY); }catch{}
+  $('#forgetFolder').hidden=true;
+  $('#rememberFolder').textContent='連結並記住資料夾';
+  setFolderStatus('已忘記資料夾。之後不會再嘗試自動載入。');
+}
+
+function esc(s=''){
+  return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function inlineMarkdown(src=''){
+  let s=esc(src);
+  const stash=[];
+  const keep=html=>{
+    const token=`\u0000${stash.length}\u0000`;
+    stash.push(html);
+    return token;
+  };
+
+  s=s.replace(/`([^`\n]+)`/g,(_,x)=>keep(`<code>${x}</code>`));
+
+  s=s.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g,
+    (_,alt,url)=>keep(`<img src="${url}" alt="${alt}" loading="lazy">`));
+  s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    (_,label,url)=>keep(`<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`));
+
+  s=s.replace(/~~([^~]+)~~/g,'<del>$1</del>');
+  s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  s=s.replace(/__([^_]+)__/g,'<strong>$1</strong>');
+  s=s.replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s).,!?:;])/g,'$1<em>$2</em>');
+  s=s.replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s).,!?:;])/g,'$1<em>$2</em>');
+
+  s=s.replace(/(^|[\s>])(https?:\/\/[^\s<]+)/g,(m,prefix,url)=>{
+    const clean=url.replace(/[),.;!?]+$/,'');
+    const tail=url.slice(clean.length);
+    return `${prefix}<a href="${clean}" target="_blank" rel="noreferrer">${clean}</a>${tail}`;
+  });
+
+  s=s.replace(/\u0000(\d+)\u0000/g,(_,i)=>stash[Number(i)]);
+  return s;
+}
+
+function renderMarkdown(src=''){
+  src=String(src).replace(/\r\n?/g,'\n');
+
+  const codeBlocks=[];
+  src=src.replace(/```([^\n`]*)\n?([\s\S]*?)```/g,(_,lang,code)=>{
+    const token=`@@CODEBLOCK_${codeBlocks.length}@@`;
+    const cleanLang=(lang||'').trim();
+    codeBlocks.push(
+      `<pre${cleanLang?` data-lang="${esc(cleanLang)}"`:''}><code>${esc(code.replace(/\n$/,''))}</code></pre>`
+    );
+    return `\n${token}\n`;
+  });
+
+  const lines=src.split('\n');
+  const out=[];
+  let para=[];
+  let listType=null;
+  let quote=[];
+
+  const flushPara=()=>{
+    if(!para.length) return;
+    out.push(`<p>${inlineMarkdown(para.join('\n')).replace(/\n/g,'<br>')}</p>`);
+    para=[];
+  };
+  const closeList=()=>{
+    if(listType){
+      out.push(`</${listType}>`);
+      listType=null;
+    }
+  };
+  const flushQuote=()=>{
+    if(!quote.length) return;
+    out.push(`<blockquote>${renderMarkdown(quote.join('\n'))}</blockquote>`);
+    quote=[];
+  };
+
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    const trimmed=line.trim();
+
+    if(/^@@CODEBLOCK_\d+@@$/.test(trimmed)){
+      flushPara(); flushQuote(); closeList();
+      out.push(trimmed);
+      continue;
+    }
+
+    if(/^>\s?/.test(line)){
+      flushPara(); closeList();
+      quote.push(line.replace(/^>\s?/,''));
+      continue;
+    } else {
+      flushQuote();
+    }
+
+    if(!trimmed){
+      flushPara(); closeList();
+      continue;
+    }
+
+    const h=line.match(/^(#{1,6})\s+(.+)$/);
+    if(h){
+      flushPara(); closeList();
+      const n=h[1].length;
+      out.push(`<h${n}>${inlineMarkdown(h[2])}</h${n}>`);
+      continue;
+    }
+
+    if(/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)){
+      flushPara(); closeList();
+      out.push('<hr>');
+      continue;
+    }
+
+    if(line.includes('|') && i+1<lines.length &&
+       /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+      flushPara(); closeList();
+
+      const splitRow=s=>s.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim());
+      const headers=splitRow(line);
+      const aligns=splitRow(lines[i+1]).map(x=>{
+        const l=x.startsWith(':'), r=x.endsWith(':');
+        return l&&r?'center':r?'right':l?'left':'';
+      });
+
+      const body=[];
+      i+=2;
+      while(i<lines.length && lines[i].includes('|') && lines[i].trim()){
+        body.push(splitRow(lines[i]));
+        i++;
+      }
+      i--;
+
+      let html='<table><thead><tr>';
+      headers.forEach((x,j)=>{
+        html+=`<th${aligns[j]?` style="text-align:${aligns[j]}"`:''}>${inlineMarkdown(x)}</th>`;
+      });
+      html+='</tr></thead><tbody>';
+      body.forEach(row=>{
+        html+='<tr>';
+        headers.forEach((_,j)=>{
+          html+=`<td${aligns[j]?` style="text-align:${aligns[j]}"`:''}>${inlineMarkdown(row[j]||'')}</td>`;
+        });
+        html+='</tr>';
+      });
+      html+='</tbody></table>';
+      out.push(html);
+      continue;
+    }
+
+    const task=line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/);
+    const ul=line.match(/^\s*[-*+]\s+(.+)$/);
+    const ol=line.match(/^\s*\d+[.)]\s+(.+)$/);
+
+    if(task || ul || ol){
+      flushPara();
+      const type=ol ? 'ol' : 'ul';
+      if(listType !== type){
+        closeList();
+        out.push(`<${type}${task?' class="task-list"':''}>`);
+        listType=type;
+      }
+
+      if(task){
+        const checked=task[1].toLowerCase()==='x' ? ' checked' : '';
+        out.push(`<li><input type="checkbox" disabled${checked}>${inlineMarkdown(task[2])}</li>`);
+      } else {
+        out.push(`<li>${inlineMarkdown((ul||ol)[1])}</li>`);
+      }
+      continue;
+    }
+
+    if(/^ {4}/.test(line)){
+      flushPara(); closeList();
+      const buf=[line.slice(4)];
+      while(i+1<lines.length && (/^ {4}/.test(lines[i+1]) || !lines[i+1].trim())){
+        i++;
+        buf.push(lines[i].trim() ? lines[i].slice(4) : '');
+      }
+      out.push(`<pre><code>${esc(buf.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    para.push(line);
+  }
+
+  flushPara(); flushQuote(); closeList();
+
+  let html=out.join('\n');
+  html=html.replace(/@@CODEBLOCK_(\d+)@@/g,(_,i)=>codeBlocks[Number(i)]||'');
+  return html;
+}
+function fmtTime(ts){
+  if(!ts) return '';
+  const d=new Date(ts);
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleString();
+}
+function shortPath(p=''){
+  const x=String(p).replace(/[\\\/]+$/,'').split(/[\\\/]/);
+  return x[x.length-1] || p;
+}
+function realUserPayload(r){
+  if(r?.type!=='user') return null;
+  const c=r.message?.content;
+  if(typeof c==='string') return {text:c, images:[]};
+  if(!Array.isArray(c)) return null;
+  const texts=c.filter(x=>x?.type==='text').map(x=>x.text||'');
+  const images=c.filter(x=>x?.type==='image' && x.source?.type==='base64').map(x=>x.source);
+  if(!texts.length && !images.length) return null; // tool_result only
+  return {text:texts.join('\n'), images};
+}
+function titleFor(records){
+  const custom=records.filter(r=>r.type==='custom-title' && r.customTitle).at(-1)?.customTitle;
+  const ai=records.filter(r=>r.type==='ai-title' && r.aiTitle).at(-1)?.aiTitle;
+  const first=records.map(realUserPayload).find(Boolean)?.text?.trim().split('\n')[0];
+  return custom || ai || first?.slice(0,80) || '未命名對話';
+}
+function normalize(session){
+  const records=session.records.slice().sort((a,b)=>{
+    const ta=a.timestamp ? Date.parse(a.timestamp) : NaN, tb=b.timestamp ? Date.parse(b.timestamp) : NaN;
+    if(Number.isFinite(ta) && Number.isFinite(tb) && ta!==tb) return ta-tb;
+    return a.__seq-b.__seq;
+  });
+  const toolResults=new Map();
+  for(const r of records){
+    if(r.type==='user' && Array.isArray(r.message?.content)){
+      for(const b of r.message.content){
+        if(b?.type==='tool_result') toolResults.set(b.tool_use_id,{block:b,structured:r.toolUseResult,record:r});
+      }
+    }
+  }
+  const out=[];
+  for(const r of records){
+    const up=realUserPayload(r);
+    if(up){
+      out.push({kind:'user',timestamp:r.timestamp,text:up.text,images:up.images,uuid:r.uuid,search:up.text});
+      continue;
+    }
+    if(r.type==='assistant' && Array.isArray(r.message?.content)){
+      for(const b of r.message.content){
+        if(b?.type==='text' && b.text){
+          out.push({kind:'assistant',timestamp:r.timestamp,text:b.text,model:r.message.model,uuid:r.uuid,search:b.text});
+        }else if(b?.type==='thinking'){
+          out.push({kind:'thinking',timestamp:r.timestamp,text:b.thinking||'',uuid:r.uuid,search:b.thinking||''});
+        }else if(b?.type==='tool_use'){
+          const tr=toolResults.get(b.id);
+          out.push({
+            kind:'tool',timestamp:r.timestamp,name:b.name||'tool',input:b.input||{},
+            result:tr?.block?.content ?? tr?.structured ?? '',isError:!!tr?.block?.is_error,
+            uuid:r.uuid,search:[b.name,JSON.stringify(b.input),typeof tr?.block?.content==='string'?tr.block.content:''].join(' ')
+          });
+        }
+      }
+      continue;
+    }
+    if(r.type==='attachment' && r.attachment?.type==='edited_text_file'){
+      out.push({kind:'edit',timestamp:r.timestamp,filename:r.attachment.filename||'',snippet:r.attachment.snippet||'',search:(r.attachment.filename||'')+' '+(r.attachment.snippet||'')});
+    }
+  }
+  return out;
+}
+async function parseFiles(fileList,{replace=false}={}){
+  const files=[...fileList].filter(f=>f.name.toLowerCase().endsWith('.jsonl'));
+  if(replace) resetSessions();
+  if(!files.length){ alert('沒有找到 .jsonl 檔。'); return; }
+
+  for(const file of files){
+    const text=await file.text();
+    const lines=text.split(/\r?\n/);
+    const local=[];
+    let bad=0;
+    for(const line of lines){
+      if(!line.trim()) continue;
+      try{
+        const r=JSON.parse(line);
+        r.__seq=importSeq++;
+        r.__file=file.webkitRelativePath || file.__relativePath || file.name;
+        local.push(r);
+      }catch{ bad++; }
+    }
+    const bySession=new Map();
+    for(const r of local){
+      const sid=r.sessionId || `file:${file.webkitRelativePath||file.__relativePath||file.name}`;
+      if(!bySession.has(sid)) bySession.set(sid,[]);
+      bySession.get(sid).push(r);
+    }
+    for(const [sid, recs] of bySession){
+      let s=state.sessions.get(sid);
+      if(!s) s={id:sid,records:[],files:new Set(),bad:0};
+      s.records.push(...recs);
+      s.files.add(file.webkitRelativePath||file.__relativePath||file.name);
+      s.bad+=bad;
+      state.sessions.set(sid,s);
+    }
+  }
+
+  for(const s of state.sessions.values()){
+    s.title=titleFor(s.records);
+    s.events=normalize(s);
+    const timed=s.records.filter(r=>r.timestamp).map(r=>r.timestamp).sort();
+    s.start=timed[0]||'';
+    s.end=timed.at(-1)||'';
+    s.cwd=s.records.map(r=>r.cwd).filter(Boolean).at(-1)||'';
+    s.version=s.records.map(r=>r.version).filter(Boolean).at(-1)||'';
+    s.userTurns=s.events.filter(e=>e.kind==='user').length;
+  }
+  renderSessions();
+  if(!state.active && state.sessions.size) selectSession([...state.sessions.keys()][0]);
+}
+function renderSessions(){
+  const q=$('#sessionSearch').value.trim().toLowerCase();
+  const box=$('#sessions'); box.innerHTML='';
+  const all=[...state.sessions.values()]
+    .filter(s=>!q || `${s.title} ${s.cwd} ${[...s.files].join(' ')}`.toLowerCase().includes(q))
+    .sort((a,b)=>(b.end||'').localeCompare(a.end||''));
+  if(!all.length){ box.innerHTML='<div class="empty">沒有符合的對話。</div>'; return; }
+  for(const s of all){
+    const d=document.createElement('div');
+    d.className='session'+(state.active===s.id?' active':'');
+    d.innerHTML=`<div class="session-title">${esc(s.title)}</div>
+      <div class="session-meta">${s.userTurns} 次輸入 · ${esc(fmtTime(s.start))}</div>
+      <div class="session-meta">${esc(shortPath(s.cwd)||[...s.files][0])}</div>`;
+    d.onclick=()=>selectSession(s.id);
+    box.appendChild(d);
+  }
+}
+function renderChat(){
+  const s=state.sessions.get(state.active);
+  if(!s) return;
+  $('#chatTitle').textContent=s.title;
+  const showTools=$('#showTools').checked;
+  const showThinking=$('#showThinking').checked;
+  const showEdits=$('#showEdits').checked;
+  const q=$('#messageSearch').value.trim().toLowerCase();
+  const box=$('#chat'); box.innerHTML='';
+
+  const events=s.events.filter(e=>{
+    if(e.kind==='tool' && !showTools) return false;
+    if(e.kind==='thinking' && !showThinking) return false;
+    if(e.kind==='edit' && !showEdits) return false;
+    if(q && !(e.search||'').toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if(!events.length){
+    box.innerHTML='<div class="empty">這個篩選條件下沒有內容。</div>';
+    return;
+  }
+  for(const e of events){
+    if(e.kind==='user' || e.kind==='assistant'){
+      const d=document.createElement('div');
+      d.className='bubble '+e.kind;
+      const who=e.kind==='user'?'你':'Claude';
+      d.innerHTML=`<div class="meta"><span class="role">${who}</span><span>${esc(fmtTime(e.timestamp))}</span>${e.model?`<span class="badge">${esc(e.model)}</span>`:''}</div>
+        <div class="content">${renderMarkdown(e.text||'')}</div>`;
+      for(const im of e.images||[]){
+        const img=document.createElement('img');
+        img.className='img';
+        img.src=`data:${im.media_type||'image/png'};base64,${im.data}`;
+        img.alt='對話中的圖片';
+        d.appendChild(img);
+      }
+      box.appendChild(d);
+    }else if(e.kind==='thinking'){
+      const d=document.createElement('details');
+      d.className='card thinking';
+      d.innerHTML=`<summary>Thinking · ${esc(fmtTime(e.timestamp))}</summary><div class="inside">${esc(e.text)}</div>`;
+      box.appendChild(d);
+    }else if(e.kind==='tool'){
+      const d=document.createElement('details');
+      d.className='card';
+      const input=JSON.stringify(e.input,null,2);
+      const result=typeof e.result==='string'?e.result:JSON.stringify(e.result,null,2);
+      d.innerHTML=`<summary>${e.isError?'⚠️ ':'🔧 '}${esc(e.name)} · ${esc(fmtTime(e.timestamp))}</summary>
+        <div class="inside"><b>INPUT</b>\n${esc(input)}\n\n<b>RESULT</b>\n${esc(result||'(no output)')}</div>`;
+      box.appendChild(d);
+    }else if(e.kind==='edit'){
+      const d=document.createElement('div');
+      d.className='file-edit';
+      d.innerHTML=`<b>✎ ${esc(shortPath(e.filename))}</b><div class="sub">${esc(e.filename)}</div>`;
+      if(e.snippet){
+        const det=document.createElement('details');
+        det.innerHTML=`<summary>顯示片段</summary><pre class="inside">${esc(e.snippet)}</pre>`;
+        d.appendChild(det);
+      }
+      box.appendChild(d);
+    }
+  }
+}
+function selectSession(id){
+  state.active=id;
+  renderSessions(); renderChat();
+  $('#app').classList.add('show-chat');
+  $('#back').style.display=window.matchMedia('(max-width:760px)').matches?'inline-block':'none';
+}
+$('#pickFiles').onclick=()=>$('#files').click();
+$('#pickFolder').onclick=()=>$('#folder').click();
+$('#files').onchange=e=>parseFiles(e.target.files);
+$('#folder').onchange=e=>parseFiles(e.target.files,{replace:true});
+$('#rememberFolder').onclick=chooseRememberedDirectory;
+$('#forgetFolder').onclick=forgetRememberedDirectory;
+$('#sessionSearch').oninput=renderSessions;
+$('#messageSearch').oninput=renderChat;
+$('#showTools').onchange=renderChat;
+$('#showThinking').onchange=renderChat;
+$('#showEdits').onchange=renderChat;
+$('#back').onclick=()=>$('#app').classList.remove('show-chat');
+
+const drop=$('#drop');
+for(const ev of ['dragenter','dragover']){
+  drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')});
+}
+for(const ev of ['dragleave','drop']){
+  drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')});
+}
+drop.addEventListener('drop',e=>parseFiles(e.dataTransfer.files));
+
+window.addEventListener('resize',()=>{
+  $('#back').style.display=window.matchMedia('(max-width:760px)').matches && state.active?'inline-block':'none';
+});
+
+// 點擊聊天內容中的圖片即可放大
+$('#chat').addEventListener('click',e=>{
+  const img=e.target.closest('img');
+  if(!img) return;
+  e.preventDefault();
+  openLightbox(img.currentSrc || img.src, img.alt || '');
+});
+
+// 點圖片外的背景關閉；點圖片本身不關閉
+$('#lightbox').addEventListener('click',e=>{
+  if(e.target === $('#lightbox')) closeLightbox();
+});
+
+// Esc 關閉
+document.addEventListener('keydown',e=>{
+  if(e.key === 'Escape') closeLightbox();
+});
+
+restoreRememberedDirectory();
+</script>
+</body>
+</html>
