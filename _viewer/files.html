@@ -1,132 +1,194 @@
-<!DOCTYPE html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GPT檔案庫</title>
-<link rel="stylesheet" href="style.css?v=20260817k">
-<style>
-  /* 共用樣式把 html,body 設成 height:100%，body 的 overflow 會傳遞到視窗，
-     sticky 的容器就只剩一個視窗高，頂端列會跟著捲走。這兩頁改回自然高度。*/
-  html,body{height:auto;overflow:visible}
-  /* 頂端列釘住，捲到哪都能用搜尋和篩選 */
-  .topbar{position:sticky;top:0;z-index:10;background:var(--bg);
-    border-bottom:1px solid var(--line);padding:12px 24px}
-  .fhead{max-width:1100px;margin:0 auto;display:flex;align-items:center;
-    gap:12px;flex-wrap:wrap}
-  .fhead h1{font-size:19px;margin:0;white-space:nowrap}
-  .fhead a{white-space:nowrap}
-  .fhead input,.fhead select{padding:6px 10px;border:1px solid var(--line);border-radius:8px;
-    background:var(--bg2);color:var(--fg);font-size:14px}
-  .wrap{max-width:1100px;margin:0 auto;padding:18px 24px 100px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-  .card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg2);
-    display:flex;flex-direction:column}
-  .card .thumb{height:140px;display:flex;align-items:center;justify-content:center;
-    background:var(--bg3);overflow:hidden}
-  .card .thumb img{width:100%;height:100%;object-fit:cover}
-  .card .thumb .ph{font-size:30px;opacity:.5}
-  .card .info{padding:8px 10px;font-size:11px;color:var(--fg2);line-height:1.5}
-  .card .nm{font-size:12px;color:var(--fg);font-weight:600;word-break:break-all;
-    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .card a{color:var(--acc);text-decoration:none}
-  .card .unused{color:var(--warn)}
-</style>
-</head>
-<body>
-<div class="topbar">
-  <div class="fhead">
-    <h1>GPT檔案庫</h1>
-    <a href="index.html" style="color:var(--acc)">← 回對話</a>
-    <input id="fq" type="search" placeholder="搜尋檔名…">
-    <select id="ff">
-      <option value="">全部類型</option>
-      <option value="img">圖片</option>
-      <option value="other">非圖片</option>
-      <option value="unused">未出現在對話中</option>
-    </select>
-    <span id="fcount" style="font-size:13px;color:var(--fg2);margin-left:auto"></span>
-  </div>
-</div>
-<div class="wrap">
-  <div id="fgrid" class="grid"></div>
-</div>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>檔案庫 · AI 備份檢視器</title><link rel="stylesheet" href="style.css?v=143"><link id="book-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2218%22%20fill%3D%22%23ffffff%22%2F%3E%3Cg%20fill%3D%22%23ffffff%22%20stroke%3D%22%23233442%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%3Cpath%20d%3D%22M22%2033H18Q16%2033%2016%2035V65Q16%2067%2018%2067H39Q44%2070.5%2049%2067H70Q72%2067%2072%2065V35Q72%2033%2069%2033H65%22%20fill%3D%22%23233442%22%2F%3E%0A%0A%3Cpath%20d%3D%22M44%2066Q36%2058%2023%2059Q22%2059%2022%2058V28Q22%2027%2023%2027Q35%2026.5%2044%2033.5Q52%2026.5%2064.5%2027Q65.5%2027%2065.5%2028V58Q65.5%2059%2064%2059Q53%2058%2044%2066ZM44%2033.5V66%22%2F%3E%0A%3Cpath%20d%3D%22M73.5%2052.5C85%2049%2084%2065%2072%2067L72.5%2064C79.5%2062%2081%2053%2073.5%2055.5Z%22%2F%3E%0A%3Cpath%20d%3D%22M52%2049.5C52%2056%2052%2067%2055%2071Q57%2073.4%2063%2073.4Q69%2073.4%2071%2071C74%2067%2074%2056%2074%2049.5Q74%2046%2063%2046Q52%2046%2052%2049.5Z%22%2F%3E%0A%3Cellipse%20cx%3D%2263%22%20cy%3D%2249.5%22%20rx%3D%2211%22%20ry%3D%223.5%22%2F%3E%0A%3Cpath%20d%3D%22M53.5%2051Q63%2047%2072.5%2051Q63%2055%2053.5%2051%22%20fill%3D%22%23233442%22%20stroke%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20fill%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20fill%3D%22none%22%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E"></head>
+<body class="library"><header class="libhead"><div class="libtop">
+<a href="index.html" id="back" class="flat"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>回對話</a><strong>檔案庫</strong>
+<div class="segment"><button id="gpt">ChatGPT</button><button id="claude">Claude</button><button id="gemini">Gemini</button></div>
+<div class="libsearch"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" id="query" aria-label="搜尋檔案"></div></div>
+<div class="libtools"><div class="categories"></div>
+<select id="order" aria-label="排序"><option value="date">依日期</option><option value="name">依檔名</option><option value="size">依大小</option></select><small id="kcount"></small></div></header>
+<main class="libmain"><div id="files"></div><div id="knowledge" hidden><div id="projects"></div><div id="docs"></div></div></main>
+<script src="marked.js?v=143"></script><script src="visual.js?v=143"></script><script src="components.js?v=143"></script><script src="core.js?v=143"></script>
 <script>
-'use strict';
-const IMG = /\.(png|jpe?g|gif|webp)$/i;
-let files = [];
-const isImg = f => (f.mt || '').startsWith('image/') || IMG.test(f.n || '');
-const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
-
-function render() {
-  const q = document.querySelector('#fq').value.trim().toLowerCase();
-  const mode = document.querySelector('#ff').value;
-  let v = files.filter(f => !q || (f.n || '').toLowerCase().includes(q) || f.f.toLowerCase().includes(q));
-  if (mode === 'img') v = v.filter(isImg);
-  else if (mode === 'other') v = v.filter(f => !isImg(f));
-  else if (mode === 'unused') v = v.filter(f => !f.used);
-  document.querySelector('#fcount').textContent =
-    `顯示 ${v.length} / 共 ${files.length} 個檔案`;
-
-  const g = document.querySelector('#fgrid');
-  g.textContent = '';
-  const frag = document.createDocumentFragment();
-  for (const f of v.slice(0, 1500)) {
-    const c = document.createElement('div');
-    c.className = 'card';
-    const th = document.createElement('div');
-    th.className = 'thumb';
-    if (isImg(f)) {
-      const im = new Image();
-      im.loading = 'lazy';
-      im.src = '../' + f.f;
-      im.alt = f.n;
-      th.appendChild(im);
-    } else {
-      const s = document.createElement('span');
-      s.className = 'ph';
-      s.textContent = '📄';
-      th.appendChild(s);
-    }
-    const a0 = document.createElement('a');
-    a0.href = '../' + f.f; a0.target = '_blank'; a0.appendChild(th);
-    c.appendChild(a0);
-
-    const info = document.createElement('div');
-    info.className = 'info';
-    const nm = document.createElement('div');
-    nm.className = 'nm'; nm.textContent = f.n || f.f;
-    info.appendChild(nm);
-    const meta = document.createElement('div');
-    meta.textContent = kb(f.s) + (f.ct ? ' · ' + f.ct.slice(0, 10) : '');
-    info.appendChild(meta);
-    if (f.cid) {
-      const link = document.createElement('a');
-      link.href = 'index.html#conv=' + encodeURIComponent(f.cid);
-      link.textContent = '↗ ' + (f.cti || '來源對話');
-      link.title = f.cti;
-      link.style.display = 'block';
-      link.style.whiteSpace = 'nowrap';
-      link.style.overflow = 'hidden';
-      link.style.textOverflow = 'ellipsis';
-      info.appendChild(link);
-    } else if (!f.used) {
-      const u = document.createElement('div');
-      u.className = 'unused'; u.textContent = '未出現在對話中';
-      info.appendChild(u);
-    }
-    c.appendChild(info);
-    frag.appendChild(c);
-  }
-  g.appendChild(frag);
+const $=s=>document.querySelector(s), cache=new Map();
+let files=[],gemFiles=[],gemini=false,projects=[],made=[],groups=[],filter=0,cfilter=0,selected='',knowledge=false,request=0;
+// Claude 分頁的分類：專案文件、對話裡的 Artifact、Claude Code 寫出的檔案
+const ckinds=[['全部',''],['專案','project'],['Artifact','artifact'],['Claude Code','code']];
+const isImage=f=>/^image\//.test(f.mt)||/\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(f.n||f.f);
+const filters=[['全部',()=>true],['圖片',isImage],['文件',f=>!isImage(f)],['AI 產生',f=>f.gen],['未出現在對話中',f=>!f.used]];
+const query=()=>$('#query').value.trim().toLowerCase();
+const load=f=>fetch(f).then(r=>r.ok?r.json():[]).catch(()=>[]);
+function show(source){
+  const k=source==='knowledge';
+  gemini=source==='gemini';filter=0;
+  knowledge=k;request++;$('#query').value='';
+  $('#query').placeholder=k?'搜尋名稱與內容':'搜尋檔名或來源對話';
+  $('#gemini').classList.toggle('on',gemini);
+  $('#gpt').classList.toggle('on',!k&&!gemini);$('#claude').classList.toggle('on',k);
+  $('#files').hidden=$('#order').hidden=k;$('#knowledge').hidden=$('#kcount').hidden=!k;
+  history.replaceState(null,'','#'+source);
+  window.scrollTo(0,0);render();
 }
-
-fetch('data/files.json').then(r => r.json()).then(d => {
-  files = d.sort((a, b) => (b.ct || '').localeCompare(a.ct || ''));
-  render();
-  document.querySelector('#fq').addEventListener('input', render);
-  document.querySelector('#ff').addEventListener('change', render);
+function render(){
+  if(knowledge)return renderDocs();
+  const q=query(),g=$('#files'),order=$('#order').value;
+  $('.categories').replaceChildren();g.replaceChildren();
+  const source=gemini?gemFiles:files;
+  const entries=source.filter(f=>[f.n,f.f,f.cti,...(f.sources||[]).map(s=>s.title)].some(v=>v?.toLowerCase().includes(q)));
+  const tabs=gemini?[...filters.slice(0,3),['未配對',f=>!f.used]]:filters;
+  tabs.forEach(([name,test],i)=>{
+    const b=control($('.categories'),name+' '+entries.filter(test).length,()=>{filter=i;render();window.scrollTo(0,0)});
+    b.classList.toggle('on',filter===i);
+  });
+  const v=entries.filter(tabs[filter][1]);
+  v.sort((a,b)=>order==='size'?b.s-a.s:order==='name'?(a.n||a.f).localeCompare(b.n||b.f,'zh-Hant'):(b.ct||'').localeCompare(a.ct||''));
+  let i=0,last='',grid;
+  function more(){
+    const end=Math.min(i+180,v.length);
+    for(;i<end;i++){
+      const f=v[i],month=order==='date'?(f.ct?.slice(0,7).replace('-',' 年 ')||''):'';
+      if(!grid||last!==month){
+        if(month)g.append(el('h3','month',month+' 月'));
+        else if(order==='date')g.append(el('h3','month','未標日期'));
+        last=month;grid=el('div','grid');g.append(grid);
+      }
+      const box=el('article','filecard'),a=el('a','thumb'),info=el('div','fileinfo');
+      a.href=localAsset(f.f);a.target='_blank';a.rel='noopener noreferrer';a.title=f.n;
+      if(isImage(f)){
+        const im=new Image();im.loading='lazy';im.alt=f.n;im.src=a.href;a.append(im);
+      }else a.textContent=(f.n||f.f).split('.').at(-1).slice(0,8).toUpperCase();
+      const nm=el('div','fname',(f.gen?'AI · ':'')+(f.n||f.f));nm.title=f.n||f.f;
+      info.append(nm,el('div','fmeta',(f.s>1048576?(f.s/1048576).toFixed(1)+' MB':Math.ceil(f.s/1024)+' KB')+(f.ct?' · '+f.ct.slice(0,10):'')));
+      const refs=f.sources || (f.cid?[{id:f.cid,title:f.cti}]:[]);
+      for(const ref of refs){
+        const l=el('a','fmeta','↗ '+(ref.title||'來源對話'));
+        l.title=ref.title||'開啟來源對話';
+        l.href='index.html#conv='+encodeURIComponent(ref.id);info.append(l);
+      }
+      if(!refs.length&&!f.used)info.append(el('div','fmeta',gemini?'未配對到對話':'未出現在對話中'));
+      if(gemini){
+        const dl=el('a','download-media','下載原檔');
+        dl.href=a.href;dl.download=f.n;info.append(dl);
+      }
+      box.append(a,info);grid.append(box);
+    }
+    if(i<v.length){const b=control(g,'載入更多（剩餘 '+(v.length-i)+'）',()=>{b.remove();more()});b.className='more'}
+  }
+  more();if(!v.length)g.append(el('p','notice',source.length?'沒有符合條件的檔案。':gemini?'沒有可用的 Gemini 附件。若只匯入了 JSON，請將原始 Takeout ZIP 放在程式旁，關閉程式再重新開啟。':'備份中沒有 GPT 檔案。'));
+}
+async function getText(d){
+  if(!cache.has(d.id)){
+    const result=fetch('data/kdoc/'+encodeURIComponent(d.id)+'.txt')
+      .then(r=>{if(!r.ok)throw Error();return r.text()})
+      .catch(()=>{if(cache.get(d.id)===result)cache.delete(d.id);return ''});
+    cache.set(d.id,result);
+    if(cache.size>160)cache.delete(cache.keys().next().value);
+  }
+  return cache.get(d.id);
+}
+const kindName={project:'專案',artifact:'Artifact',code:'Claude Code'};
+const isHTML=d=>/^(html?|svg|xml)$/i.test(d.lang||'');
+function docMeta(d){
+  const bits=[];
+  if(d.lang&&d.lang!=='text')bits.push(d.lang);
+  bits.push(d.len.toLocaleString()+' 字');
+  if(d.ct)bits.push(d.ct.slice(0,10));
+  if(d.v>1)bits.push('改過 '+(d.v-1)+' 次');
+  return bits.join(' · ');
+}
+// 展開時才畫：網頁和向量圖用對話裡同一套預覽，Markdown 排版，其他顯示原文
+function docBody(d,body,q){
+  const box=el('div','docview');
+  if(d.partial)box.append(el('p','notice','有些修改在備份裡對不上，這裡顯示的可能不是最後一版。'));
+  if(d.path)box.append(el('div','docpath',d.path));
+  let v=null;
+  if(isHTML(d))try{v=decodeVisual(body,{},d.n)}catch{}
+  if(v&&!q){box.append(drawVisual(v))}
+  else if(/^(markdown|md)$/i.test(d.lang||'')&&!q){const t=el('div','body');t.innerHTML=md(body);box.append(t)}
+  else{const pre=el('pre','',body);if(q)markIn(pre,q);box.append(pre)}
+  return box;
+}
+async function renderDocs(){
+  const stamp=++request,q=query(),text=new Map();
+  const left=$('#projects'),right=$('#docs'),cats=$('.categories');
+  const all=groups.flatMap(g=>g.docs);
+  if(q){
+    $('#kcount').textContent='正在搜尋內容…';
+    // 限制並行讀取，切換分頁或重新搜尋後不再排入舊要求。
+    let next=0;
+    async function scan(){
+      while(stamp===request&&next<all.length){
+        const d=all[next++],raw=await getText(d);
+        const at=raw.toLowerCase().indexOf(q);
+        if(at>=0)text.set(d.id,raw.slice(Math.max(0,at-45),at+q.length+70));
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(6,all.length)},scan));
+    if(stamp!==request)return;
+  }
+  const hit=(g,d)=>!q||[d.n,d.path,g.name].some(v=>v?.toLowerCase().includes(q))||text.has(d.id);
+  left.replaceChildren();right.replaceChildren();cats.replaceChildren();
+  ckinds.forEach(([name,kind],i)=>{
+    const n=groups.filter(g=>!kind||g.kind===kind).reduce((s,g)=>s+g.docs.filter(d=>hit(g,d)).length,0);
+    const b=control(cats,name+' '+n,()=>{cfilter=i;selected='';renderDocs();window.scrollTo(0,0)});
+    b.classList.toggle('on',cfilter===i);
+  });
+  const kind=ckinds[cfilter][1];
+  const shown=groups.filter(g=>!kind||g.kind===kind);
+  if(selected&&!shown.some(g=>g.id===selected))selected='';
+  function pick(id,label){
+    const b=control(left,label,()=>{selected=id;renderDocs();window.scrollTo(0,0)});
+    b.className='flat'+(selected===id?' on':'');return b;
+  }
+  pick('',kind==='project'?'所有專案':kind?'所有 '+kindName[kind]:'全部');
+  let lastKind='',count=0;
+  for(const g of shown){
+    const docs=g.docs.filter(d=>hit(g,d));
+    if(q&&!docs.length)continue;
+    if(!kind&&g.kind!==lastKind){left.append(el('h4','',kindName[g.kind]));lastKind=g.kind}
+    pick(g.id,g.name+'（'+(q?docs.length:g.docs.length)+'）').title=g.name;
+    if(selected&&g.id!==selected)continue;
+    const head=el('div','grouphead'),h=el('h3','',g.name);
+    head.append(h,el('span','kind',kindName[g.kind]));
+    if(g.cid){const a=el('a','fmeta','↗ 開啟對話');a.href='index.html#conv='+encodeURIComponent(g.cid);head.append(a)}
+    right.append(head);
+    if(g.note)right.append(el('p','groupnote',g.note));
+    if(g.prompt)right.append(sourcePanel(g.prompt,'專案自訂指示'));
+    if(!docs.length)right.append(el('small','','此專案沒有文件。'));
+    for(const d of docs){
+      count++;const item=el('details','doc'),sum=el('summary','',d.n);
+      sum.append(el('small','','　'+docMeta(d)));
+      if(d.partial)sum.append(el('small','warn','　可能不是最後一版'));
+      if(d.path)sum.title=d.path;
+      item.append(sum);
+      item.ontoggle=async()=>{
+        if(!item.open||item.querySelector('.docview')||item.querySelector('.loading-doc'))return;
+        const wait=el('pre','loading-doc','讀取中…');item.append(wait);
+        const body=await getText(d);wait.replaceWith(docBody(d,body,q));
+      };
+      right.append(item);
+      if(text.has(d.id)){const sn=el('div','snip',text.get(d.id));markIn(sn,q);right.append(sn)}
+    }
+  }
+  $('#kcount').textContent=count+' 份';
+  if(!right.childNodes.length)right.append(el('p','notice',!groups.length?'備份中沒有 Claude 的專案文件或成品。':q?'找不到符合的項目。':'這個分類沒有項目。'));
+}
+Promise.all([load('data/files.json'),load('data/knowledge.json'),load('settings.json'),load('data/gemini-files.json'),load('data/claude-items.json')]).then(([f,p,s,g,m])=>{
+  const titles=s.titles||{};
+  for(const item of f)if(item.cid)item.cti=titles['chatgpt/'+item.cid]||item.cti;
+  for(const item of g)for(const ref of item.sources||[])ref.title=titles['gemini/'+ref.id]||ref.title;
+  for(const item of m)if(item.cid)item.name=titles['claude/'+item.cid]||item.name;
+  reading(s);files=f;projects=p;gemFiles=g;made=m;
+  groups=[...p.map(x=>({...x,kind:'project'})),...m];
+  $('#gemini').append(' '+g.length);
+  $('#gpt').append(' '+f.length);$('#claude').append(' '+groups.reduce((n,v)=>n+v.docs.length,0));
+  $('#gpt').onclick=()=>show('files');$('#claude').onclick=()=>show('knowledge');$('#gemini').onclick=()=>show('gemini');
+  $('#order').onchange=render;let t;$('#query').oninput=()=>{clearTimeout(t);t=setTimeout(render,180)};
+  const from=new URLSearchParams(location.search).get('conv');
+  $('#back').href='index.html'+(from?'#conv='+encodeURIComponent(from):'');
+  const tab=location.hash.slice(1).replace(/^claude$/,'knowledge');
+  show(['gemini','files','knowledge'].includes(tab)?tab:files.length?'files':groups.length?'knowledge':g.length?'gemini':'files');
+  // 從 Claude 對話點進來：直接停在那個對話的 Artifact
+  const own=from&&groups.find(x=>x.cid===from);
+  if(knowledge&&own){cfilter=2;selected=own.id;renderDocs()}
 });
-</script>
-</body>
-</html>
+</script></body></html>

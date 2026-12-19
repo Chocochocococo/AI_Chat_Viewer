@@ -12,9 +12,10 @@
   思考是獨立節點                 思考是同一則訊息裡的 thinking 區塊
   current_node 指出使用中分支     沒有，用時間最新的葉節點推定
 """
-import json, os, sys, glob, datetime, collections
+import json, os, re, sys, glob, datetime, collections
 
 import paths
+import claude_items
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
@@ -59,27 +60,57 @@ def parse_json_field(v):
     return []
 
 
+# Claude 匯出時，沒辦法轉成文字的區塊會在 text 欄位留下一行佔位文字，通常包在 ``` 裡：
+#   ```
+#   This block is not supported on your current device yet.
+#   ```
+# 這行不是對話內容，顯示和匯出 PNG 時都會礙眼，轉檔時直接拿掉。
+PLACEHOLDER_RE = re.compile(
+    r"(?:^|\n)[ \t]*(?:```[^\n]*\n)?[ \t]*This block is not supported on your current device yet\.?[ \t]*"
+    r"(?:\n[ \t]*```)?[ \t]*(?=\n|$)", re.I)
+
+
+def strip_placeholder(s):
+    if not s or "not supported on your current device" not in s.lower():
+        return s
+    return re.sub(r"\n{3,}", "\n\n", PLACEHOLDER_RE.sub("", s)).strip()
+
+
 def flatten(msg):
     """把一則訊息的 content 區塊攤平成 (內文, 思考, 工具)。"""
     texts, thinks, tools = [], [], []
     for b in msg.get("content") or []:
+        if not isinstance(b,dict):
+            continue
         t = b.get("type")
         if t == "text":
             if b.get("text"):
                 texts.append(b["text"])
         elif t == "thinking":
-            if b.get("thinking"):
-                thinks.append({"s": "", "c": b["thinking"]})
+            thought = b.get("thinking") or b.get("text")
+            if isinstance(thought, str) and thought.strip():
+                thinks.append({"s": "", "c": thought})
         elif t == "tool_use":
             inp = b.get("input") or {}
+            if isinstance(inp,str):
+                try:
+                    inp=json.loads(inp)
+                except ValueError:
+                    inp={"content":inp}
+            if not isinstance(inp,dict):
+                continue
             rec = {"n": TOOL_LABELS.get(b.get("name"), b.get("name") or "工具"),
                    "raw": b.get("name") or ""}
-            if b.get("name") == "artifacts":
+            if b.get("name") in ("artifacts","artifact","visualize","show_widget","create_file") or inp.get("widget_code"):
+                path = inp.get("path") or ""
+                if path:
+                    inp = dict(inp, title=inp.get("title") or os.path.basename(path),language=inp.get("language") or path.rsplit(".",1)[-1])
                 rec["title"] = inp.get("title") or inp.get("id") or ""
                 rec["lang"] = (inp.get("language")
                                or (inp.get("type") or "").split("/")[-1] or "")
-                if inp.get("content"):
-                    rec["body"] = inp["content"]
+                body = inp.get("content") or inp.get("file_text") or inp.get("widget_code") or inp.get("html")
+                if isinstance(body,str):
+                    rec["body"] = body
                 rec["cmd"] = inp.get("command") or ""
             else:
                 # 只留最能看出在做什麼的欄位，不然 tool 輸入會塞爆資料
@@ -88,19 +119,66 @@ def flatten(msg):
                         rec["arg"] = str(inp[k])[:300]
                         break
             tools.append(rec)
+        elif t in ("artifact","html","svg","visualization","widget"):
+            raw = b.get("content") or b.get("html") or b.get("text")
+            if isinstance(raw,str):
+                tools.append({"n":t,"lang":t,"title":b.get("title") or t,"body":raw})
         elif t == "tool_result":
             if tools and not tools[-1].get("err"):
                 tools[-1]["err"] = bool(b.get("is_error"))
         # token_budget / flag 不顯示
     # 有些訊息的 text 欄位比 content 完整（舊資料），取比較長的那個
-    plain = (msg.get("text") or "").strip()
-    joined = "\n\n".join(texts).strip()
-    body = plain if len(plain) > len(joined) else joined
+    plain = strip_placeholder((msg.get("text") or "").strip())
+    joined = strip_placeholder("\n\n".join(texts).strip())
+    # Some legacy flattened fields combine thinking with the final answer.
+    # Keep the distinct content blocks whenever they are present.
+    if thinks and joined:
+        body = joined
+    elif thinks:
+        body = plain
+        for entry in thinks:
+            thought = entry["c"].strip()
+            if body.startswith(thought):
+                body = body[len(thought):].lstrip()
+    else:
+        body = plain if len(plain) > len(joined) else joined
     return body, thinks, tools
 
 
+def _project_records(folder):
+    """一份匯出裡的所有專案。
+
+    Claude 的匯出把專案放在根目錄的 projects.json（一個陣列）；
+    較早的版本是 projects/ 資料夾裡一個專案一個 json。兩種都讀。"""
+    out = []
+    pj = os.path.join(folder, "projects.json")
+    if os.path.isfile(pj):
+        try:
+            with open(pj, encoding="utf-8-sig") as fh:
+                data = json.load(fh)
+            for i, p in enumerate(data if isinstance(data, list) else []):
+                if isinstance(p, dict):
+                    out.append((p, "projects-%d" % i))
+        except Exception as e:
+            print("  （projects.json 讀取失敗：%s）" % e)
+    pdir = os.path.join(folder, "projects")
+    if os.path.isdir(pdir):
+        for f in sorted(os.listdir(pdir)):
+            try:
+                with open(os.path.join(pdir, f), encoding="utf-8-sig") as fh:
+                    p = json.load(fh)
+            except Exception:
+                continue
+            for j, item in enumerate(p if isinstance(p, list) else [p]):
+                if isinstance(item, dict):
+                    out.append((item, f if isinstance(p, dict) else "%s-%d" % (f, j)))
+    return out
+
+
 def build_one(conv):
-    msgs = conv.get("chat_messages") or []
+    # 少數訊息可能缺 uuid，缺了就略過那一則，不要讓整份備份轉檔失敗
+    msgs = [m for m in (conv.get("chat_messages") or [])
+            if isinstance(m, dict) and isinstance(m.get("uuid"), str) and m["uuid"]]
     nodes = {"root": {"c": []}}
     kids = collections.defaultdict(list)
     order = {}
@@ -159,7 +237,7 @@ def build_one(conv):
 def main():
     out = paths.data_dir()
     srcs = paths.claude_sources()
-    if not srcs:
+    if not srcs and not (paths.claude_project_dirs() or paths.claude_code_dirs()):
         print("找不到 Claude 的 conversations.json")
         return 1
 
@@ -167,26 +245,38 @@ def main():
     convs = {}
     order = []
     for src in srcs:
-        print("  讀取 %s…" % os.path.basename(os.path.dirname(src)) or "conversations.json")
-        for c in json.load(open(src, encoding="utf-8")):
-            u = c.get("uuid")
+        print("  讀取 %s…" % (os.path.basename(os.path.dirname(src)) or "conversations.json"))
+        with open(src, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+        if not isinstance(data, list):
+            raise ValueError("Claude 對話清單格式有誤：" + src)
+        for c in data:
+            u = c.get("uuid") if isinstance(c, dict) else None
             if not u:
                 continue
             if u not in convs:
                 order.append(u)
-            convs[u] = c
+            if u not in convs or (c.get("updated_at") or "") >= (convs[u].get("updated_at") or ""):
+                convs[u] = c
     convs = [convs[u] for u in order]
     if len(srcs) > 1:
         print("  來源 %d 份備份，去重後 %d 個對話" % (len(srcs), len(convs)))
 
     os.makedirs(os.path.join(out, "conv"), exist_ok=True)
     os.makedirs(os.path.join(out, "ft"), exist_ok=True)
-    for old in (glob.glob(os.path.join(out, "conv", "*.json"))
-                + glob.glob(os.path.join(out, "ft", "*.json"))):
+    for old in (glob.glob(os.path.join(glob.escape(out), "conv", "*.json"))
+                + glob.glob(os.path.join(glob.escape(out), "ft", "*.json"))):
         os.remove(old)
 
     index = []
     ft_buf, ft_size, ft_n = {}, 0, 0
+
+    # 專案文件和成品的內容各存成一個檔，檔案頁才不用一次載入好幾 MB
+    kdir = os.path.join(out, "kdoc")
+    os.makedirs(kdir, exist_ok=True)
+    for old in glob.glob(os.path.join(glob.escape(kdir), "*.txt")):
+        os.remove(old)
+    made = []      # Artifact 與 Claude Code 檔案，依來源分組
 
     def flush_ft():
         nonlocal ft_buf, ft_size, ft_n
@@ -201,7 +291,7 @@ def main():
     total = 0
     for c in convs:
         cid = c.get("uuid")
-        if not cid:
+        if not paths.safe_id(cid):
             continue
         nodes, cur, leaves = build_one(c)
         conv = {
@@ -220,6 +310,16 @@ def main():
         with open(os.path.join(out, "conv", cid + ".json"), "w", encoding="utf-8") as fh:
             json.dump(conv, fh, ensure_ascii=False)
 
+        try:
+            docs = claude_items.dump(claude_items.from_conversation(c, cur), "art", cid, kdir)
+        except Exception as e:      # 成品整理不影響對話本身
+            print("  （略過 %s 的 Artifact：%s）" % (conv["title"][:30], e))
+            docs = []
+        if docs:
+            made.append({"id": "conv-" + cid, "kind": "artifact", "name": conv["title"],
+                         "cid": cid, "ct": c.get("created_at") or "",
+                         "ut": max(d["ct"] for d in docs) or c.get("updated_at") or "", "docs": docs})
+
         flat = [n["x"] for n in nodes.values() if n.get("x")]
         nmsg = len(flat)
         maxfan = max((len(v.get("c") or []) for v in nodes.values()), default=0)
@@ -230,6 +330,8 @@ def main():
             "ct": conv["create_time"],
             "ut": conv["update_time"],
             "n": nmsg,
+            "preview": (nodes.get(cur,{}).get("x") or "")[:130],
+            "forks": sum(1 for n in nodes.values() if len(n.get("c",[]))>1),
             "br": len(leaves) or 1,
             "mf": maxfan,
             "st": False, "ar": False,
@@ -250,27 +352,24 @@ def main():
 
     flush_ft()
 
+    # Claude Code（雲端）寫出的檔案，一個工作階段一組
+    for sid, meta, tr in claude_items.from_code_exports(paths.claude_code_dirs()):
+        docs = claude_items.dump(tr, "code", sid, kdir)
+        if docs:
+            made.append({"id": claude_items.item_id("cc", sid), "kind": "code", "name": meta["title"],
+                         "note": meta["cwd"], "ct": meta["ct"],
+                         "ut": max(d["ct"] for d in docs) or meta["ut"], "docs": docs})
+
     # 專案知識庫：docs 裡是你上傳到專案的檔案，content 就是完整原文。
-    # 內容另外存成一個檔一份，知識庫頁面才不用一次載入好幾 MB。
-    kdir = os.path.join(out, "kdoc")
-    os.makedirs(kdir, exist_ok=True)
-    for old in glob.glob(os.path.join(kdir, "*.txt")):
-        os.remove(old)
     knowledge = []
 
     # Claude 的專案有名字，但匯出檔沒有記對話屬於哪個專案，所以只能列出來
     groups = []
     seen = set()
     i = 0
-    for src in srcs:
-        pdir = os.path.join(os.path.dirname(src), "projects")
-        if not os.path.isdir(pdir):
-            continue
-        for f in sorted(os.listdir(pdir)):
-            try:
-                p = json.load(open(os.path.join(pdir, f), encoding="utf-8"))
-            except Exception:
-                continue
+    # 由新到舊讀，同一個專案只留最新的一份
+    for folder in reversed(paths.claude_project_dirs()):
+        for p, f in _project_records(folder):
             pid = p.get("uuid") or f
             if pid in seen:
                 continue
@@ -283,8 +382,12 @@ def main():
 
             items = []
             for d in docs:
+                if not isinstance(d, dict):
+                    continue
                 body = d.get("content") or ""
                 duid = d.get("uuid") or ("%s-%d" % (pid, len(items)))
+                if not paths.safe_id(duid):
+                    duid="doc-%s-%s" % (i,len(items))
                 with open(os.path.join(kdir, duid + ".txt"), "w", encoding="utf-8") as fh:
                     fh.write(body)
                 items.append({"id": duid, "n": d.get("filename") or "(未命名)",
@@ -304,10 +407,14 @@ def main():
         json.dump([], fh)
     with open(os.path.join(out, "knowledge.json"), "w", encoding="utf-8") as fh:
         json.dump(knowledge, fh, ensure_ascii=False)
+    made.sort(key=lambda g: g["ut"] or "", reverse=True)
+    with open(os.path.join(out, "claude-items.json"), "w", encoding="utf-8") as fh:
+        json.dump(made, fh, ensure_ascii=False)
 
     index.sort(key=lambda x: x["ut"] or x["ct"] or 0, reverse=True)
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as fh:
         json.dump({"convs": index, "ft_shards": ft_n, "service": "claude",
+                   "library_only": not srcs and bool(knowledge or made),
                    "built": __import__("time").time(),
                    "latest": "",
                    "imports": sorted(paths.current_imports())}, fh, ensure_ascii=False)
@@ -318,6 +425,10 @@ def main():
     print("  專案 %d 個（匯出檔沒有記對話歸屬，只能列出名稱）" % len(groups))
     if nd:
         print("  專案知識庫：%d 個檔案／%s 字" % (nd, format(nc, ",")))
+    na = sum(len(g["docs"]) for g in made if g["kind"] == "artifact")
+    nk = sum(len(g["docs"]) for g in made if g["kind"] == "code")
+    if na or nk:
+        print("  成品：Artifact %d 個／Claude Code 檔案 %d 個" % (na, nk))
     print("完成：%d 個對話（%d 個有分支），全文分片 %d 個" % (total, branched, ft_n))
     print("輸出目錄：%s" % out)
     return 0

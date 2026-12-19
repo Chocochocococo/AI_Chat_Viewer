@@ -6,7 +6,7 @@
   conv/<id>.json  每個對話的完整節點樹
   ft/ft-###.json  全文搜尋用的純文字分片
 """
-import json, glob, os, sys, datetime
+import re, json, glob, os, sys, datetime
 
 import paths
 
@@ -18,7 +18,7 @@ except Exception:
 
 HERE = paths.work_dir()
 BASE = paths.export_dir()
-OUT = paths.data_dir()
+OUT = paths.data_dir(False)
 
 # 全文分片大小（實際位元組）。分片小一點，瀏覽器抓大檔容易中斷，
 # 而且進度顯示比較細。
@@ -30,14 +30,16 @@ def iso_epoch(s):
     if not s:
         return None
     try:
-        return datetime.datetime.fromisoformat(s).timestamp()
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
     except Exception:
         return None
 
 
 def text_of(content):
     """把一則訊息的 content 攤平成 (kind, text, thoughts, images)。"""
-    ct = (content or {}).get("content_type")
+    if not isinstance(content, dict):
+        return "text", content if isinstance(content, str) else "", None, None
+    ct = content.get("content_type")
     if ct == "text":
         parts = [p for p in (content.get("parts") or []) if isinstance(p, str)]
         return "text", "\n\n".join(parts), None, None
@@ -63,16 +65,101 @@ def text_of(content):
     return ct or "unknown", raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False), None, None
 
 
+VISUAL = re.compile(r"visuali[sz]|widget|chart|finance|stock|artifact|canvas|html|svg|interactive|genui", re.I)
+FILE_REF = re.compile(r"""(?:/|^|["'\s])([^/\\\n"'<>?]{1,250}?\.(?:html?|svg))\b""", re.I)
+MARK = re.compile(r"\ue200(?:genui|visualize|finance|widget|chart|artifact|interactive|visualization)\ue202([^\ue201]*)\ue201", re.I)
+
+
+def visuals(msg, txt, folder, by_name, base, cid):
+    """只保留視覺化欄位。路徑只能對應本次備份或同對話的已知檔案。"""
+    result, seen = [], set()
+    def add(item):
+        key = json.dumps(item, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    def scan(obj, depth=0, relevant=False):
+        if depth > 8:
+            return
+        if isinstance(obj, list):
+            for v in obj:
+                scan(v, depth+1, relevant)
+        elif isinstance(obj, dict):
+            kind = str(obj.get("type") or obj.get("content_type") or obj.get("name") or "")
+            if obj.get("chartType") or (relevant and any(k in obj for k in ("series","prices","datasets","history","points"))):
+                add(obj)
+                return
+            if VISUAL.search(kind) or relevant:
+                if any(obj.get(k) for k in ("html","svg","srcdoc","code","content","text","path","data","payload","result","value","spec","url","file_id","body","source")):
+                    add(obj)
+                    return
+            for k,v in obj.items():
+                if k not in ("thoughts", "reasoning", "thinking", "citations"):
+                    scan(v, depth+1, bool(VISUAL.search(k)))
+        elif isinstance(obj,str) and relevant and obj.strip():
+            add(obj)
+    content = msg.get("content") or {}
+    if isinstance(content,dict):
+        scan(content)
+    meta = msg.get("metadata") or {}
+    for k in ("content_references","visualizations","widgets","attachments","artifacts","visualization","genui","chart","canvas","interactive","tool_result","aggregate_result"):
+        if meta.get(k):
+            scan(meta[k], relevant=k not in ("content_references","attachments","aggregate_result","tool_result"))
+    # Some tool calls contain a complete document as a literal string.
+    # Never invoke the exported code, shell commands, or template expressions.
+    if msg.get("recipient") or (isinstance(content,dict) and content.get("content_type")=="code"):
+        if '<' in txt and ('html' in txt.lower() or '<svg' in txt.lower()):
+            literals = re.findall(r"""(?s)(?:'{3}|"{3})\s*(<(?:!doctype|html|style|svg|div|main|section)\b.*?)(?:'{3}|"{3})""",txt,re.I)
+            literals += [m[1] for m in re.findall(r"""(?ms)<<-?\s*['"]?(\w+)['"]?\s*\n\s*(<(?:!doctype|html|style|svg|div|main|section)\b.*?)^\1\s*$""",txt,re.I)]
+            for source in literals:
+                add({"html":source,"title":"備份中的網頁"})
+    refs = {}
+    if MARK.search(txt) or result or "sandbox:" in txt:
+        raw = txt + "\n" + json.dumps(result, ensure_ascii=False)
+        for name in set(FILE_REF.findall(raw)):
+            if name.lower()=="chat.html" or len(name)>250 or ":" in name or os.path.basename(name)!=name:
+                continue
+            candidates = by_name.get((cid, name), set())
+            if len(candidates)==1:
+                p = os.path.join(base, next(iter(candidates)))
+            else:
+                p = os.path.join(folder, name)
+            if os.path.isfile(p) and os.path.getsize(p)<=8*1024*1024:
+                try:
+                    with open(p,encoding="utf-8-sig") as f:
+                        refs[name]=f.read()
+                except (OSError, UnicodeError):
+                    pass
+    return result,refs
+
+
+def _preview(nodes, current):
+    """清單的「最後一則預覽」：取目前分支（current_node 往上走到根）最後一則文字。
+    沒有 current_node 時，退回原本依資料順序取最後一則的做法。"""
+    def shown(n):
+        return (n.get("x") and not n.get("hidden") and n.get("r") in ("user", "assistant")
+                and n.get("k") in ("text", "multimodal"))
+    seen, k = set(), current
+    while k and k in nodes and k not in seen:
+        seen.add(k)
+        if shown(nodes[k]):
+            return nodes[k]["x"][:130]
+        k = nodes[k].get("p")
+    return next((n["x"][:130] for n in reversed(list(nodes.values())) if shown(n)), "")
+
+
 def main():
     global HERE, BASE, OUT
     HERE, BASE, OUT = paths.work_dir(), paths.export_dir(), paths.data_dir()
     asset_names = {}
     p = paths.meta_file("conversation_asset_file_names.json")
     if p:
-        asset_names = json.load(open(p, encoding="utf-8"))
+        asset_names = json.load(open(p, encoding="utf-8-sig"))
     # file-XXXX -> 實際存在的檔名
     asset_by_id = {}
     for fname in asset_names:
+        if os.path.basename(fname)!=fname or not fname.startswith(("file-","file_")):
+            continue
         fid = fname.rsplit(".", 1)[0]
         asset_by_id[fid] = fname
     # 使用者上傳的是 file-XXXX，ChatGPT 產生的是 file_0000XXXX，兩種都要收
@@ -86,10 +173,14 @@ def main():
     p = paths.meta_file("library_files.json")
     if p:
         try:
-            lib_all = json.load(open(p, encoding="utf-8"))
+            lib_all = json.load(open(p, encoding="utf-8-sig"))
         except Exception:
             lib_all = []
+    if isinstance(lib_all,dict):
+        lib_all = lib_all.get("files", [])
+    lib_all=[e for e in (lib_all or []) if isinstance(e,dict)]
     lib_meta = {e["file_id"]: e for e in lib_all if e.get("file_id")}
+    by_name = {}
     lib_by_msg = {}
     lib_by_thread = {}
     for e in lib_all:
@@ -97,21 +188,23 @@ def main():
         if not fid:
             continue
         fname = asset_by_id.get(fid)
-        if not fname or not os.path.exists(os.path.join(BASE, fname)):
+        if not fname or not os.path.isfile(os.path.join(BASE, fname)):
             continue
         rec = {
             "f": fname,
             "n": e.get("file_name") or fname,
             "mt": e.get("mime_type") or "",
             "s": e.get("file_size_bytes") or 0,
-            "gen": bool(e.get("image_gen_generation_id")),
+            "gen": bool(e.get("image_gen_generation_id") or e.get("source") in ("generated","assistant","image_gen") or e.get("is_generated")),
         }
+        tid = e.get("origination_thread_id") or e.get("initiating_conversation_id")
+        if tid and isinstance(rec["n"],str):
+            by_name.setdefault((tid,rec["n"]), set()).add(fname)
         mid = e.get("origination_message_id")
         if mid:
-            lib_by_msg.setdefault(mid, []).append(rec)
+            lib_by_msg.setdefault((tid,mid), []).append(rec)
         # 有些檔案的 origination_message_id 對不上任何節點（大部分是圖片），
         # 但 origination_thread_id 指得出是哪個對話 —— 留著等一下用時間戳補位
-        tid = e.get("origination_thread_id")
         if tid:
             r2 = dict(rec)
             r2["ts"] = iso_epoch(e.get("created_at"))
@@ -120,7 +213,7 @@ def main():
 
     os.makedirs(os.path.join(OUT, "conv"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "ft"), exist_ok=True)
-    for old in glob.glob(os.path.join(OUT, "conv", "*.json")) + glob.glob(os.path.join(OUT, "ft", "*.json")):
+    for old in glob.glob(os.path.join(glob.escape(OUT), "conv", "*.json")) + glob.glob(os.path.join(glob.escape(OUT), "ft", "*.json")):
         os.remove(old)
 
     files = paths.conversation_sources()
@@ -138,6 +231,7 @@ def main():
     used_assets = set()          # 有被對話引用到的檔案 id
     ft_buf, ft_size, ft_n = {}, 0, 0
     ft_map = {}   # conv id -> 分片編號
+    stale = {}    # 分片編號 -> 要從該分片移除的舊版對話 id
 
     def flush_ft():
         nonlocal ft_buf, ft_size, ft_n
@@ -154,9 +248,20 @@ def main():
         src = os.path.basename(os.path.dirname(f))
         if src == os.path.basename(paths.export_dir()):
             src = ""                      # 舊版擺法，沒有匯入時間戳
-        data = json.load(open(f, encoding="utf-8"))
+        data = json.load(open(f, encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            data = data.get("conversations") or [data]
+        if not isinstance(data, list):
+            raise ValueError("對話清單格式有誤：" + f)
         for c in data:
+            if not isinstance(c, dict):
+                continue
             cid = c.get("id") or c.get("conversation_id")
+            if not paths.safe_id(cid):
+                continue
+            if cid in by_id and (c.get("update_time") or 0) < (index[by_id[cid]]["ut"] or 0):
+                dup += 1
+                continue
             mapping = c.get("mapping") or {}
             nodes = {}
             kids = {}
@@ -180,6 +285,16 @@ def main():
                     meta = msg.get("metadata") or {}
                     kind, txt, th, imgs = text_of(msg.get("content"))
                     n["r"] = role
+                    if role not in ("user","system","developer") and kind not in ("thoughts","recap"):
+                        extra, refs = visuals(msg, txt, os.path.dirname(f), by_name, BASE, cid)
+                        if extra:
+                            n["visuals"] = extra
+                        if refs:
+                            n["refs"] = refs
+                        if msg.get("recipient") and msg.get("recipient") != "all":
+                            n["recipient"] = msg["recipient"]
+                    if meta.get("is_visually_hidden_from_conversation"):
+                        n["hidden"] = True
                     n["k"] = kind
                     if txt:
                         n["x"] = txt
@@ -208,7 +323,7 @@ def main():
                             "s": a.get("size"),
                             "mt": a.get("mime_type"),
                         } for a in att]
-                    out_files = lib_by_msg.get(k)
+                    out_files = lib_by_msg.get((cid,k)) or lib_by_msg.get((None,k))
                     if out_files:
                         n["out"] = out_files
                         for o in out_files:
@@ -221,11 +336,16 @@ def main():
             # 子節點依時間排序，確保分支順序穩定
             for k, ch in kids.items():
                 ch.sort(key=lambda x: (nodes.get(x, {}).get("t") or 0, x))
-                nodes[k]["c"] = ch
+                if k in nodes:
+                    nodes[k]["c"] = ch
 
             leaves = [k for k in nodes if not nodes[k].get("c")]
             maxfan = max((len(v.get("c") or []) for v in nodes.values()), default=0)
 
+            if root and nodes.get(root,{}).get("r") in ("user","assistant"):
+                nodes["_virtual_root"] = {"p":None,"c":[root]}
+                nodes[root]["p"]="_virtual_root"
+                root="_virtual_root"
             conv = {
                 "id": cid,
                 "title": c.get("title") or "(無標題)",
@@ -251,6 +371,8 @@ def main():
                 "ct": conv["create_time"],
                 "ut": conv["update_time"],
                 "n": nmsg,
+                "preview": _preview(nodes, conv["current_node"]),
+                "forks": sum(1 for n in nodes.values() if len(n.get("c",[]))>1),
                 "br": len(leaves),          # 分支（葉節點）數
                 "mf": maxfan,               # 單一節點最多分出幾條
                 "st": conv["starred"],
@@ -271,6 +393,12 @@ def main():
                 index.append(entry)
 
             body = "\n".join(flat).lower()
+            # 同一個對話的舊版本如果已經寫進前面的分片，記下來最後再刪掉，
+            # 不然全文搜尋會搜到已經改掉的舊內容
+            if cid in ft_map and ft_map[cid] != ft_n:
+                stale.setdefault(ft_map[cid], set()).add(cid)
+            if cid in ft_buf:
+                ft_size -= len(ft_buf[cid].encode("utf-8"))
             ft_buf[cid] = body
             ft_size += len(body.encode("utf-8"))
             ft_map[cid] = ft_n
@@ -282,6 +410,15 @@ def main():
                 print("  已處理 %d 個對話..." % total)
 
     flush_ft()
+    for no, ids in stale.items():
+        fp = os.path.join(OUT, "ft", "ft-%03d.json" % no)
+        with open(fp, encoding="utf-8") as fh:
+            shard = json.load(fh)
+        for cid in ids:
+            if ft_map.get(cid) != no:
+                shard.pop(cid, None)
+        with open(fp, "w", encoding="utf-8") as fh:
+            json.dump(shard, fh, ensure_ascii=False)
 
     # ---- 補位：只知道屬於哪個對話、不知道屬於哪則訊息的檔案 ----
     # ChatGPT 產生的圖片有一部分 origination_message_id 對不上任何節點，
@@ -289,10 +426,12 @@ def main():
     # 並標記成 approx，UI 會註明位置是推定的。
     n_approx = 0
     for cid, cand in lib_by_thread.items():
+        if not paths.safe_id(cid):
+            continue
         path = os.path.join(OUT, "conv", cid + ".json")
         if not os.path.exists(path):
             continue
-        conv = json.load(open(path, encoding="utf-8"))
+        conv = json.load(open(path, encoding="utf-8-sig"))
         nodes = conv["nodes"]
         todo = [r for r in cand if r["mid"] not in nodes]
         if not todo:
@@ -347,10 +486,15 @@ def main():
             "cid": cid if cid in titles else None,
             "cti": titles.get(cid, ""),
             "used": fid in used_assets,
-            "gen": bool(e.get("image_gen_generation_id")),
+            "gen": bool(e.get("image_gen_generation_id") or e.get("source") in ("generated","assistant","image_gen") or e.get("is_generated")),
         })
     with open(os.path.join(OUT, "files.json"), "w", encoding="utf-8") as fh:
         json.dump(files_out, fh, ensure_ascii=False)
+    # ChatGPT 沒有專案知識庫。寫一份空的，避免之前兩家合併時留下的 Claude 文件殘留
+    with open(os.path.join(OUT, "knowledge.json"), "w", encoding="utf-8") as fh:
+        json.dump([], fh)
+    for old in glob.glob(os.path.join(glob.escape(OUT), "kdoc", "*.txt")):
+        os.remove(old)
 
     # ---- 專案 / 自訂 GPT ----
     # 匯出檔只有 id，沒有專案名稱。使用者可以自己命名，存成 project-names.json
@@ -359,7 +503,7 @@ def main():
     np = paths.names_file()
     if os.path.exists(np):
         try:
-            names = json.load(open(np, encoding="utf-8"))
+            names = json.load(open(np, encoding="utf-8-sig"))
         except Exception:
             names = {}
 
@@ -406,6 +550,7 @@ def main():
         print("  只存在於舊備份的對話 %d 筆（可能已在 ChatGPT 上刪除）" % len(only_old))
     print("完成：%d 個對話，全文分片 %d 個" % (len(index), ft_n))
     print("輸出目錄：%s" % OUT)
+    return 0
 
 
 if __name__ == "__main__":

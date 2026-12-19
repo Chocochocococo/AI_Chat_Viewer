@@ -13,23 +13,23 @@ const state = {
   ftShards: 0,
   mode: 'title',      // title | full
   query: '',
-  hits: null,         // 全文搜尋命中 [{id, snips, count}]
+  hits: null,         // 全文搜尋結果 Map<id, {snips}>
   latest: '',         // 最新一次匯入的時間戳
   multiImport: false, // 是否匯入過多份備份
   groups: [],         // 專案 / 自訂 GPT
   names: {},          // 專案 id -> 自訂名稱
   settings: {},       // 顯示名稱等設定（存成 _viewer/settings.json）
   treeExpanded: new Set(),  // 分支圖「只看目前路徑」模式下展開的節點
-  service: 'chatgpt',  // 這份備份是 chatgpt 還是 claude
+  service: 'chatgpt',  // 單一服務或多來源索引
 };
 
 /* 助理的預設顯示名稱，跟著備份來源走 */
-const svcName = (svc) => ((svc || convSvc()) === 'claude' ? 'Claude' : 'ChatGPT');
+const svcName = (svc) => ({gemini:'Gemini', claude:'Claude'}[svc || convSvc()] || 'ChatGPT');
 
 /* 目前這個對話屬於哪一家。混放時看 index 每筆的 svc，否則看整份備份 */
 function convSvc(id) {
   const cid = id || (state.conv && state.conv.id);
-  const it = cid && state.index.find(c => c.id === cid);
+  const it = cid && state.byId?.get(cid);
   return (it && it.svc) || (state.service === 'both' ? 'chatgpt' : state.service);
 }
 
@@ -44,16 +44,22 @@ async function initSettings() {
     const r = await fetch(SET_URL + '?t=' + Date.now());
     if (r.ok) state.settings = await r.json();
   } catch (e) { /* 還沒有設定檔很正常 */ }
-  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!state.settings || typeof state.settings !== 'object' || Array.isArray(state.settings)) state.settings = {};
   state.settings.names = state.settings.names || {};
 }
 
-async function saveSettings() {
+let pending = Promise.resolve();
+function saveSettings() {
+  pending = pending.then(writeSettings);
+  return pending;
+}
+async function writeSettings() {
   try {
+    const body = JSON.stringify(state.settings);
     const r = await fetch(SET_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state.settings),
+      body, keepalive: new Blob([body]).size <= 60000,
     });
     return r.ok;
   } catch (e) { return false; }
@@ -126,13 +132,8 @@ function fillProjects() {
   sel.textContent = '';
   const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
   const nPj = state.groups.filter(g => g.kind === 'project').length;
-  add('', `全部對話（${state.index.length}）`);
-  if (state.service === 'both') {
-    const g = state.index.filter(c => (c.svc || 'chatgpt') === 'chatgpt').length;
-    add('__gpt__', `🟢 只看 ChatGPT（${g}）`);
-    add('__claude__', `🟣 只看 Claude（${state.index.length - g}）`);
-  }
-  add('__none__', `不屬於任何專案（${state.index.filter(c => !c.pj && !c.gz).length}）`);
+  add('', '全部專案');
+  add('__none__','未分類');
   for (const g of state.groups) {
     if (g.kind !== 'project' || !g.n) continue;   // 對不上任何對話就不列
     add(g.id, '📁 ' + groupLabel(g));
@@ -160,7 +161,7 @@ async function renameGroup() {
   if (v.trim()) names[id] = v.trim(); else delete names[id];
   const ok = await saveNames(names);
   fillProjects();
-  renderList();
+  renderList(true);
   if (state.conv) renderConv();
   $('#proj-save').hidden = ok;      // 有寫進檔案就不用再手動下載
 }
@@ -175,28 +176,24 @@ function exportNames() {
 
 /* ===================== 側欄清單 ===================== */
 
-function applyFilters() {
+function applyFilters(keep) {
   const q = $('#q').value.trim().toLowerCase();
   const onlyBranch = $('#f-branch').checked;
   const onlyStar = $('#f-star').checked;
   const sort = $('#sort').value;
-  let v = state.index;
+  let v = state.index.filter(c=>!state.source || convSource(c)===state.source);
 
   if (state.mode === 'full' && state.hits) {
-    const ids = new Set(state.hits.map(h => h.id));
-    v = v.filter(c => ids.has(c.id));
+    v = v.filter(c => state.hits.has(c.id));
   } else if (q) {
     v = v.filter(c => c.title.toLowerCase().includes(q));
   }
   if (onlyBranch) v = v.filter(c => c.br > 1);
-  if (onlyStar) v = v.filter(c => c.st);
+  if (onlyStar) v = v.filter(isFavorite);
   const pj = $('#proj').value;
-  if (pj === '__gpt__') v = v.filter(c => (c.svc || 'chatgpt') === 'chatgpt');
-  else if (pj === '__claude__') v = v.filter(c => c.svc === 'claude');
-  else if (pj === '__none__') v = v.filter(c => !c.pj && !c.gz);
+  if (pj === '__none__') v = v.filter(c => !c.pj && !c.gz);
   else if (pj) v = v.filter(c => c.pj === pj || c.gz === pj);
 
-  v = v.slice();
   if (sort === 'title') v.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
   else if (sort === 'n') v.sort((a, b) => b.n - a.n);
   else if (sort === 'br') v.sort((a, b) => (b.br - a.br) || (b.mf - a.mf));
@@ -204,32 +201,50 @@ function applyFilters() {
   else v.sort((a, b) => (b.ut || b.ct || 0) - (a.ut || a.ct || 0));
 
   state.view = v;
-  renderList();
+  renderList(keep === true);
 }
 
-function renderList() {
-  const wrap = $('#list');
-  wrap.textContent = '';
-  const hits = state.hits ? new Map(state.hits.map(h => [h.id, h])) : null;
-  const branched = state.index.filter(c => c.br > 1).length;
-  $('#counts').textContent =
-    `顯示 ${state.view.length} / 共 ${state.index.length} 個對話 · ${branched} 個有分支`
-    + (state.mode === 'full' ? ' · 全文搜尋' : '');
+// 清單一次只畫一批，捲到底再補下一批。上萬段對話時不用一次建出上萬個按鈕。
+const LIST_CHUNK = 200;
+let listObserver = null, listShown = 0;
+const listItems = new Map();
+let selectedItem = null;
 
-  const frag = document.createDocumentFragment();
-  for (const c of state.view) {
-    const it = el('div', 'item' + (state.conv && state.conv.id === c.id ? ' on' : ''));
+function renderList(keep) {
+  const wrap = $('#list');
+  const scroll = keep ? wrap.scrollTop : 0;
+  const want = keep ? Math.max(listShown, LIST_CHUNK) : LIST_CHUNK;
+  wrap.textContent = '';
+  listObserver?.disconnect();
+  listShown = 0;
+  listItems.clear();
+  selectedItem = null;
+  const hits = state.hits;
+  if(!state.conv)$('#library').href='files.html'+({gemini:'#gemini',claude:'#knowledge',chatgpt:'#files'}[state.source]||'');
+  $('#counts').textContent = '共 '+state.view.length.toLocaleString()+' 段對話';
+  if (!state.view.length) { wrap.append(el('p','tp-note',state.index.length?'沒有符合條件的對話':'還沒有對話，請參考首頁的備份步驟。')); return; }
+  const sort = $('#sort').value, byDate = ['ut','ct'].includes(sort);
+  const now=new Date(); now.setHours(0,0,0,0);
+  const week=new Date(now); week.setDate(now.getDate()-(now.getDay()+6)%7);
+  let last='';
+  const item = c => {
+    const date=new Date(1000*((sort==='ct'?c.ct:c.ut)||c.ct||0));
+    const label=!date.getTime()?'未標日期':date>=now?'今天':date>=week?'本週':date.getFullYear()+' 年 '+(date.getMonth()+1)+' 月';
+    const out = [];
+    if (byDate && last!==label) out.push(el('h4','',last=label));
+    const it = el('button', 'item '+convSource(c)+(state.conv?.id===c.id?' on':''));
     it.dataset.id = c.id;
-    it.appendChild(el('div', 't', c.title));
+    listItems.set(c.id,it);
+    if(state.conv?.id===c.id)selectedItem=it;
+    const title=el('div','t',c.title);
+    if(titleUnits(c.title)>32)title.classList.add('long-title');
+    it.appendChild(title);
     const s = el('div', 's');
-    s.appendChild(el('span', null, fmtDate(c.ut || c.ct)));
-    s.appendChild(el('span', 'badge', c.n + ' 則'));
-    if (c.br > 1) s.appendChild(el('span', 'badge br', c.br + ' 分支'));
-    if (c.st) s.appendChild(el('span', 'badge', '★'));
-    if (state.service === 'both') {
-      s.appendChild(el('span', 'badge svc ' + (c.svc || 'chatgpt'),
-        c.svc === 'claude' ? 'Claude' : 'ChatGPT'));
-    }
+    it.title=c.title;
+    s.append(el('span','',date.getTime()?(date>=now?fmtTime(+date/1000).slice(-5):fmtDate(+date/1000).slice(5)):''));
+    s.append(el('span','',c.n+' 則'));
+    if(c.br>1) s.append(el('span','br',c.forks?c.forks+' 個分岔':c.br+' 條路徑'));
+    if(isFavorite(c)) s.append(el('span','star','★'));
     // 匯入過多份備份時，標出只存在於舊備份的對話
     if (state.multiImport && c.src && state.latest && c.src !== state.latest) {
       const b = el('span', 'badge old', '舊備份');
@@ -237,6 +252,7 @@ function renderList() {
       s.appendChild(b);
     }
     it.appendChild(s);
+    if(state.settings.compact && c.preview) it.append(el('div','preview',firstLine(plainText(richMessage.separateResidue(stripPlaceholder(c.preview)).text.replace(/\ue200[^\ue201]*(?:\ue201|$)/g,'〔視覺化內容〕')),130)||'〔視覺化內容〕'));
     const h = hits && hits.get(c.id);
     if (h && h.snips.length) {
       const sn = el('div', 'snip');
@@ -244,17 +260,48 @@ function renderList() {
       it.appendChild(sn);
     }
     it.onclick = () => openConv(c.id, state.mode === 'full' ? state.query : '');
-    frag.appendChild(it);
+    out.push(it);
+    return out;
+  };
+  const more = el('div', 'list-more');
+  const grow = n => {
+    const frag = document.createDocumentFragment();
+    const stop = Math.min(state.view.length, listShown + n);
+    for (; listShown < stop; listShown++) frag.append(...item(state.view[listShown]));
+    more.before(frag);
+    if (listShown >= state.view.length) { more.remove(); listObserver?.disconnect(); }
+  };
+  wrap.append(more);
+  // 即使目前選取最舊的對話，也不用每次搜尋都建立整份清單。
+  grow(typeof IntersectionObserver==='undefined'?state.view.length:want);
+  wrap.scrollTop=scroll;
+  if (more.isConnected) {
+    listObserver = new IntersectionObserver(es => {
+      if(more.isConnected && es.some(e => e.isIntersecting)) grow(LIST_CHUNK);
+    }, { root: wrap, rootMargin: '600px 0px' });
+    listObserver.observe(more);
   }
-  wrap.appendChild(frag);
 }
 
 /* ===================== 對話顯示 ===================== */
 
+let openToken=0;
 async function openConv(id, highlight) {
+  const ticket=++openToken;
+  if (innerWidth<900) setSidebar(true,false);
+  $('#exports').open=false;
+  if (innerWidth<=1250) closeTree(false);
+  try {
   const r = await fetch('data/conv/' + encodeURIComponent(id) + '.json');
+  if (!r.ok) throw Error('HTTP '+r.status);
   const conv = await r.json();
+  if(ticket!==openToken)return;
+  if(convSvc(id)==='claude'||conv.service==='claude')cleanClaude(conv);
+  conv.title=state.byId.get(id)?.title || conv.title;
   state.conv = conv;
+  document.body.classList.remove('zooming');
+  state.focus=null;
+  if(!conv.current_node || !Object.hasOwn(conv.nodes,conv.current_node)) conv.current_node=descend(conv,conv.root).at(-1);
   state.defaultPath = pathToRoot(conv, conv.current_node || conv.root);
   state.path = state.defaultPath.slice();
   state.highlight = (highlight || '').trim().toLowerCase();
@@ -262,22 +309,28 @@ async function openConv(id, highlight) {
 
   // 從全文搜尋點進來時，走到「含有關鍵字」的那個節點（可能在別條分支上）
   if (state.highlight) {
-    const hit = findNode(conv, state.highlight);
-    if (hit) state.path = pathThrough(conv, hit);
+    const hit = state.path.find(k=>conv.nodes[k]?.x?.toLowerCase().includes(state.highlight))||findNode(conv, state.highlight);
+    if (hit&&!state.path.includes(hit)) state.path = pathThrough(conv, hit);
   }
-  $('#empty').hidden = true;
-  $('#results').hidden = true;
+  $('#home').hidden = $('#empty').hidden = true;
+
   $('#conv').hidden = false;
+  $('#library').href='files.html?conv='+encodeURIComponent(id)+({gemini:'#gemini',claude:'#knowledge'}[convSvc()]||'#files');
   history.replaceState(null, '', '#conv=' + encodeURIComponent(id));
   renderConv();
-  renderList();
+  selectedItem?.classList.remove('on');
+  selectedItem = listItems.get(id);
+  selectedItem?.classList.add('on');
   if (!$('#namebox').hidden) fillNameBox();
   if (!$('#treepanel').hidden) renderTree(true);
+  else if(state.settings.pin && innerWidth>1250)openTree();
   $('#main').scrollTop = 0;
   if (state.highlight) {
     const m = $('#thread mark');
+    if(m)for(let parent=m.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
     if (m) m.scrollIntoView({ block: 'center' });
   }
+  }catch(e){if(ticket!==openToken)return;console.error(e);$('#home').hidden=$('#conv').hidden=true;$('#empty').hidden=false;$('#intro').textContent='讀取對話失敗，請確認檢視器仍在執行。'+e.message;}
 }
 
 function findNode(conv, q) {
@@ -290,17 +343,22 @@ function findNode(conv, q) {
 
 function renderConv() {
   const conv = state.conv;
-  $('#ctitle').textContent = conv.title;
+  setConversationTitle($('#ctitle'),conv.title);
   const meta = $('#cmeta');
   meta.textContent = '';
-  const add = t => meta.appendChild(el('span', null, t));
-  add('建立 ' + fmtTime(conv.create_time));
-  add('更新 ' + fmtTime(conv.update_time));
-  add(Object.keys(conv.nodes).length + ' 個節點');
-  add(leafCount(conv) + ' 條分支');
-  if (conv.model) add(conv.model);
-  if (conv.archived) add('已封存');
-  const ic = state.index.find(c => c.id === conv.id);
+  const ic=state.byId.get(conv.id);
+  showStar(ic);
+  const add=(t,k)=>meta.appendChild(el('span',k,t));
+  add(svcName()+(conv.model?' · '+conv.model:''),'svc '+convSvc());
+  if(convSvc()==='gemini'){
+    add(conv.activity?'單筆活動':'同一對話');
+    if(!Object.values(conv.nodes).some(n=>n.r==='assistant'))add('備份未含文字回覆','br');
+  }
+  if(conv.create_time) add(fmtDate(conv.create_time)+' 建立','date');
+  add((ic?.n??Object.keys(conv.nodes).length)+' 則訊息');
+  if(leafCount(conv)>1)add(ic?.forks?ic.forks+' 個分岔':leafCount(conv)+' 條路徑','br');
+  if(conv.archived)add('已封存');
+  $('#ctitle').title=conv.title+'　更新 '+fmtTime(conv.update_time);
   const g = ic && state.groups.find(x => x.id === (ic.pj || ic.gz));
   if (g) {
     const s = el('span', 'in-group', (g.kind === 'project' ? '📁 ' : '🤖 ') + groupLabel(g));
@@ -312,7 +370,7 @@ function renderConv() {
   const thread = $('#thread');
   thread.textContent = '';
   thread.appendChild(renderThread(conv, state.path, {
-    asset: f => '../' + f,
+    asset: f => localAsset(f),
     defaultPath: state.defaultPath,
     highlight: state.highlight,
     onSwitch: switchTo,
@@ -327,14 +385,15 @@ function renderConv() {
    就退回到整串的第一個切換器 —— 畫面於是跳回頂端。*/
 function switchTo(pathIdx, nodeId) {
   const main = $('#main');
-  const oldEl = $(`#thread [data-node="${state.path[pathIdx]}"]`);
+  const oldEl = $(`#thread [data-node="${CSS.escape(state.path[pathIdx])}"]`);
   const keepY = oldEl ? oldEl.getBoundingClientRect().top : null;
 
-  state.path = state.path.slice(0, pathIdx).concat(descend(state.conv, nodeId));
+  state.focus=nodeId;
+  state.path = state.defaultPath[pathIdx]===nodeId ? state.defaultPath.slice() : state.path.slice(0, pathIdx).concat(descend(state.conv, nodeId));
   renderConv();
   if (!$('#treepanel').hidden) renderTree();
 
-  const newEl = $(`#thread [data-node="${nodeId}"]`);
+  const newEl = $(`#thread [data-node="${CSS.escape(nodeId)}"]`);
   if (newEl && keepY !== null) {
     main.scrollTop += newEl.getBoundingClientRect().top - keepY;
   } else if (newEl) {
@@ -347,12 +406,17 @@ function renderTree(recenter) {
   if (!conv) { $('#tp-body').textContent = ''; $('#tp-info').textContent = ''; return; }
   $('#tp-info').textContent = `${Object.keys(conv.nodes).length} 節點 · ${leafCount(conv)} 條分支`;
   renderTreeInto($('#tp-body'), conv, state.path, id => {
-    state.path = pathThrough(conv, id);
-    renderConv();
-    renderTree();                 // 不 recenter，維持樹的捲動位置
-    const m = $('#thread .brs.other') || $('#thread');
-    if (m) m.scrollIntoView({ block: 'center' });
+    state.focus=id;
+    if(!state.path.includes(id)) {
+      state.path=state.defaultPath.includes(id)?state.defaultPath.slice():pathThrough(conv,id);
+      renderConv();
+    }
+    renderTree();
+    if(innerWidth<=1250)closeTree(false);
+    const m=$('#thread [data-node="'+CSS.escape(id)+'"]');
+    if(m)m.scrollIntoView({block:'center'});
   }, {
+    focus:state.focus,
     pathOnly: $('#tp-forks').checked,
     expanded: state.treeExpanded,
     onToggle: id => {
@@ -365,7 +429,8 @@ function renderTree(recenter) {
 
 /* 樹很大時預設收起直線段，不然 1000 多個節點根本翻不完 */
 function openTree() {
-  $('#treepanel').hidden = false;
+  if(!state.conv)return;
+  $('#treepanel').hidden = false; state.fitSidebar?.(); $('#btn-tree').classList.add('on');
   if (state.conv && !state.treeTouched) {
     $('#tp-forks').checked = Object.keys(state.conv.nodes).length > 200;
   }
@@ -382,53 +447,48 @@ async function fullSearch(q) {
   const token = ++ftToken;          // 新的搜尋會取消掉還在跑的舊搜尋
   state.query = q;
   state.mode = 'full';
-  state.hits = [];
+  state.hits = new Map();
   $('#btn-full').classList.add('on');
   const counts = $('#counts');
-  const hits = [];
+  const hits = state.hits;
+  applyFilters();
 
   try {
-    // 逐片載入、掃完就丟，不把 70MB 全文留在記憶體裡
+    // 逐片載入、掃完就丟，不把 70MB 全文留在記憶體裡。
+    // 掃這一片的同時先去抓下一片，讀檔和比對可以重疊進行。
+    const get = i => {
+      const p = fetch(`data/ft/ft-${String(i).padStart(3, '0')}.json`)
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+      p.catch(() => {});               // 搜尋被取代時，沒人等的那一片失敗也不要報錯
+      return p;
+    };
+    let next = state.ftShards ? get(0) : null;
     for (let i = 0; i < state.ftShards; i++) {
-      counts.textContent = `搜尋中… ${i + 1}/${state.ftShards}（已命中 ${hits.length}）`;
-      const r = await fetch(`data/ft/ft-${String(i).padStart(3, '0')}.json`);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const shard = await r.json();
+      counts.textContent = `搜尋中… ${i + 1}/${state.ftShards}（已命中 ${hits.size}）`;
+      const shard = await next;
       if (token !== ftToken) return;   // 已被新的搜尋取代
+      next = i + 1 < state.ftShards ? get(i + 1) : null;
       for (const id in shard) {
         const body = shard[id];
         let pos = body.indexOf(q);
         if (pos < 0) continue;
         const snips = [];
-        let count = 0;
         while (pos >= 0) {
-          if (snips.length < 3) {
-            const a = Math.max(0, pos - 40), b = Math.min(body.length, pos + q.length + 60);
-            snips.push((a > 0 ? '…' : '') + esc(body.slice(a, pos)) + '<mark>'
+          const a = Math.max(0, pos - 40), b = Math.min(body.length, pos + q.length + 60);
+          snips.push((a > 0 ? '…' : '') + esc(body.slice(a, pos)) + '<mark>'
               + esc(body.slice(pos, pos + q.length)) + '</mark>'
               + esc(body.slice(pos + q.length, b)) + (b < body.length ? '…' : ''));
-          }
-          count++;
+          if(snips.length===2)break;
           pos = body.indexOf(q, pos + q.length);
         }
-        hits.push({ id, snips, count });
+        hits.set(id, {snips});
       }
-      state.hits = hits.slice().sort((a, b) => b.count - a.count);
-      applyFilters();                 // 邊搜邊出結果
+      if(i%8===0||i===state.ftShards-1)applyFilters(i>0);
     }
-    counts.textContent = `全文命中 ${hits.length} 個對話（關鍵字「${q}」）`;
+    counts.textContent=`全文命中 ${state.view.length} 段對話`;
   } catch (e) {
     if (token === ftToken) counts.textContent = '搜尋失敗：' + e.message + '（請重試）';
   }
-}
-
-function clearFull() {
-  ftToken++;
-  state.mode = 'title';
-  state.hits = null;
-  state.query = '';
-  $('#btn-full').classList.remove('on');
-  applyFilters();
 }
 
 /* ===================== 匯出 ===================== */
@@ -441,7 +501,9 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 8000);
 }
 function safeName(s) {
-  return (s || 'conversation').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+  const stem=Array.from(s||'conversation').slice(0,60).join('')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/[. ]+$/,'')||'conversation';
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)?'_'+stem:stem;
 }
 
 function exportMd() {
@@ -589,8 +651,9 @@ function exportJsonl() {
 async function exportHtml(withAssets) {
   const conv = state.conv;
   if (!conv) return;
+  const exportPath=state.path.slice();
   const btn = $('#btn-html');
-  const label = btn.textContent;
+  const label = btn.innerHTML;
   btn.disabled = true;
 
   try {
@@ -611,8 +674,10 @@ async function exportHtml(withAssets) {
       for (const f of wanted) {
         i++;
         btn.textContent = `內嵌檔案 ${i}/${wanted.size}…`;
+        const url = localAsset(f);
+        if (!url) continue;
         try {
-          const r = await fetch('../' + f);
+          const r = await fetch(url);
           if (!r.ok) continue;
           const blob = await r.blob();
           assets[f] = await new Promise((res, rej) => {
@@ -626,33 +691,37 @@ async function exportHtml(withAssets) {
     }
 
     btn.textContent = '產生 HTML…';
+    const textResource=async url=>{const r=await fetch(url);if(!r.ok)throw Error('缺少 '+url);return r.text()};
+    // 圖示只內嵌這段對話用得到的幾個，整包 icons.js 有 390 KB
+    const rawConv = JSON.stringify({...conv,_memo:undefined});
+    const iconMap = await richMessage.iconSubset(rawConv);
     const [css, core, tpl] = await Promise.all([
-      fetch('style.css?v=20260817k').then(r => r.text()),
-      fetch('core.js?v=20260817k').then(r => r.text()),
-      fetch('export-template.html?v=20260817k').then(r => r.text()),
+      textResource('style.css?v=143'),
+      Promise.all(['marked.js','visual.js','components.js','core.js'].map(f=>textResource(f+'?v=143')))
+        .then(([m,v,c,k])=>[m,v,'globalThis.richIcons='+JSON.stringify(iconMap),c,k].join('\n;\n')),
+      textResource('export-template.html?v=143'),
     ]);
 
     // 對話內容裡可能有 "</script>"，直接塞進 <script> 會把標籤提早關掉，
     // 所以把 < 跳脫掉（JSON 裡的 < 只會出現在字串值中，改成 < 仍然合法）
-    const forScript = o => JSON.stringify(o)
+    const escapeScript = json => json
       .replace(/</g, '\\u003c')
       .replace(/\u2028/g, '\\u2028')
       .replace(/\u2029/g, '\\u2029');
 
-    const html = tpl
-      .replace('/*__CSS__*/', () => css)
-      .replace('/*__CORE__*/', () => core.replace(/<\/script/gi, '<\\/script'))
-      .replace('"__CONV__"', () => forScript(conv))
-      .replace('"__ASSETS__"', () => forScript(assets))
-      .replace('"__NAMES__"', () => forScript(nameFor(conv.id)))
-      .replace(/__TITLE__/g, () => esc(conv.title));
+    const forScript = o => escapeScript(JSON.stringify(o));
+    const parts={'/*__CSS__*/':css,'/*__CORE__*/':core.replace(/<\/script/gi,'<\\/script'),
+      '"__CONV__"':escapeScript(rawConv),'"__ASSETS__"':forScript(assets),
+      '"__NAMES__"':forScript(nameFor(conv.id)),'__TITLE__':esc(conv.title),
+      '"__READING__"':forScript({theme:state.settings.theme,size:state.settings.size,path:exportPath})};
+    const html=tpl.replace(/\/\*__(?:CSS|CORE)__\*\/|"__(?:CONV|ASSETS|NAMES|READING)__"|__TITLE__/g,k=>parts[k]);
 
     download(new Blob([html], { type: 'text/html;charset=utf-8' }),
       safeName(conv.title) + '.html');
   } catch (e) {
     alert('匯出失敗：' + e.message);
   } finally {
-    btn.textContent = label;
+    btn.innerHTML = label;$('#exports').open=false;
     btn.disabled = false;
   }
 }
@@ -710,7 +779,7 @@ async function setAsDefault() {
 function setSidebar(off, save) {
   document.querySelector('#app').classList.toggle('side-off', off);
   $('#side-show').hidden = !off;
-  if (save) {
+  if (save && innerWidth>=900) {
     state.settings.sidebarOff = off;
     saveSettings();
   }
@@ -718,9 +787,7 @@ function setSidebar(off, save) {
 
 function initSidebar() {
   // 沒設定過時，視窗窄就預設收起來
-  const off = state.settings.sidebarOff === undefined
-    ? window.innerWidth < 900
-    : !!state.settings.sidebarOff;
+  const off = innerWidth<900 || !!state.settings.sidebarOff;
   setSidebar(off, false);
   $('#side-hide').onclick = () => setSidebar(true, true);
   $('#side-show').onclick = () => setSidebar(false, true);
@@ -734,6 +801,123 @@ function initSidebar() {
 
 /* ===================== 啟動 ===================== */
 
+function showHome(clearHash = true) {
+  ++openToken;
+  closeTree(false);
+  state.conv = null;
+  state.path = [];
+  state.defaultPath = [];
+  state.highlight = '';
+  state.focus = null;
+  selectedItem?.classList.remove('on');
+  selectedItem = null;
+  document.body.classList.remove('zooming');
+  $('#exports').open = false;
+  $('#conv').hidden = $('#empty').hidden = true;
+  $('#thread').textContent = '';
+  $('#ctitle').textContent = '';
+  $('#cmeta').textContent = '';
+  $('#ctitle').title = '';
+  $('#library').href = 'files.html'+({gemini:'#gemini',claude:'#knowledge',chatgpt:'#files'}[state.source]||'');
+  $('#home').hidden = false;
+  $('#main').scrollTop = 0;
+  if (innerWidth < 900) setSidebar(true,false);
+  if (clearHash && location.hash) history.replaceState(null, '', location.pathname + location.search);
+}
+
+function setupHome(index) {
+  const stats = $('#home-stats');
+  for (const id of ['chatgpt','claude','gemini']) {
+    const n = state.index.filter(c => convSource(c) === id).length;
+    if (!n) continue;
+    const label = el('span'), dot = el('i');
+    dot.style.background = 'var(--' + (id === 'chatgpt' ? 'gpt' : id) + ')';
+    label.append(dot,svcName(id)+' '+n.toLocaleString('zh-TW')+' 筆');
+    stats.append(label);
+  }
+  if (state.index.length && index.built) stats.append(el('span','','索引更新於 '+fmtTime(index.built)));
+  if (index.library_only) {
+    stats.textContent='已匯入 Claude 檔案。加入對話備份後也能在這裡閱讀。';
+    $('#start-label').textContent='開啟檔案庫';
+  } else if (!state.index.length) {
+    stats.textContent = '尚未匯入備份。放好備份檔後，請關閉程式再重新開啟。';
+    $('#start-label').textContent = '查看匯入步驟';
+  }
+  $('#go-home').onclick = () => showHome();
+  $('#home-prefs').onclick = () => $('#settings').click();
+  $('#home-start').onclick = () => {
+    if (index.library_only) return location.assign('files.html#knowledge');
+    if (!state.index.length) return $('#home .steps3').scrollIntoView({block:'start'});
+    if (!state.view.length) {
+      setSidebar(false,false);
+      $('#q').focus();
+      return;
+    }
+    openConv(state.view[0].id,state.mode === 'full' ? state.query : '');
+  };
+  for (const link of document.querySelectorAll('#home a[href^="#"]')) {
+    link.onclick = e => {
+      e.preventDefault();
+      $(link.getAttribute('href')).scrollIntoView({block:'start'});
+    };
+  }
+}
+
+function initSplitter() {
+  const handle = $('#splitter'), app = $('#app'), standard = 328;
+  const max = () => Math.min(560, Math.floor(innerWidth * .44),
+    innerWidth > 1250 && !$('#treepanel').hidden ? innerWidth - Math.min(540,Math.floor(innerWidth*.31)) - 470 : 560);
+  let width, drag;
+  function draw(value) {
+    const limit = max();
+    width = Math.max(272, Math.min(Math.max(272,limit), Math.round(Number(value) || standard)));
+    app.style.setProperty('--nav-width', width+'px');
+    handle.setAttribute('aria-valuemin','272');
+    handle.setAttribute('aria-valuemax',String(Math.max(272,limit)));
+    handle.setAttribute('aria-valuenow',String(width));
+    handle.setAttribute('aria-valuetext',width+' 像素');
+  }
+  function save() {
+    state.settings.sidebarWidth = width;
+    saveSettings();
+  }
+  function restore() { draw(state.settings.sidebarWidth); }
+  state.fitSidebar = restore;
+  restore();
+  handle.onpointerdown = e => {
+    if (innerWidth<900 || drag || e.button!==0) return;
+    handle.setPointerCapture(e.pointerId);
+    drag = {id:e.pointerId,x:e.clientX,width};
+    app.classList.add('sizing');
+  };
+  handle.onpointermove = e => {
+    if (drag && e.pointerId===drag.id) draw(drag.width + e.clientX-drag.x);
+  };
+  function finish(e) {
+    if (!drag || drag.id!==e.pointerId) return;
+    drag=null;
+    app.classList.remove('sizing');
+    if (e.type==='pointerup') save();
+    else restore();
+  }
+  handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = finish;
+  handle.ondblclick = () => {draw(standard);save()};
+  handle.onkeydown = e => {
+    const step = e.shiftKey ? 32 : 8;
+    const next = {ArrowLeft:width-step,ArrowRight:width+step,Home:standard,End:max()}[e.key];
+    if (!Number.isFinite(next)) return;
+    e.preventDefault(); draw(next); save();
+  };
+  let mobile = innerWidth<900;
+  addEventListener('resize',() => {
+    if (mobile !== (innerWidth<900)) {
+      mobile = innerWidth<900;
+      setSidebar(mobile || !!state.settings.sidebarOff,false);
+    }
+    if (!drag) restore();
+  });
+}
+
 async function init() {
   const [d, groups] = await Promise.all([
     fetch('data/index.json').then(r => r.json()),
@@ -742,55 +926,63 @@ async function init() {
     initSettings(),
   ]);
   state.index = d.convs;
+  state.byId = new Map(state.index.map(c => [c.id,c]));
   state.ftShards = d.ft_shards;
   state.service = d.service || 'chatgpt';
+  loadTitles();
+  $('#rename-title').onclick=editTitle;
   state.latest = d.latest || '';
   state.multiImport = (d.imports || []).filter(Boolean).length > 1;
   state.groups = groups;
-  // 入口連結：哪一家的資料存在就顯示哪一個
-  const nKnow = (await fetch('data/knowledge.json')
-    .then(r => r.ok ? r.json() : []).catch(() => [])).length;
-  const nFiles = (state.service !== 'claude');
-  $('#link-files').hidden = !nFiles;
-  $('#link-know').hidden = !nKnow;
-
-  if (state.service === 'both') {
-    document.title = 'AI 對話備份檢視器';
-    const brand = $('#brand-text');
-    if (brand) brand.textContent = 'AI 對話備份';
-    const h = document.querySelector('#empty h1');
-    if (h) h.textContent = 'AI 對話備份檢視器';
-  } else if (state.service === 'claude') {
-    document.title = 'Claude 備份檢視器';
-    const brand = $('#brand-text');
-    if (brand) brand.textContent = 'Claude 備份';
-    const h = document.querySelector('#empty h1');
-    if (h) h.textContent = 'Claude 備份檢視器';
-    const lbl = [...document.querySelectorAll('#namebox label')][1];
-    if (lbl) lbl.childNodes[0].nodeValue = 'Claude 顯示為';
+  state.source='';
+  for(const [id,title] of [['','全部'],['chatgpt','ChatGPT'],['claude','Claude'],['gemini','Gemini']]){
+    const n=state.index.filter(c=>!id||convSource(c)===id).length;
+    const b=el('button',id?'':'on');
+    if(id)b.append(el('i'));
+    b.append(title,el('small','',n>=10000?(n/10000).toFixed(1)+'萬':n));
+    b.title=title+' · '+n+' 段對話';
+    b.disabled=n===0;
+    b.onclick=()=>{state.source=id;$('#proj').value='';fillProjects();
+      for(const e of $('#sources').children)e.classList.toggle('on',e===b);
+      applyFilters()};
+    $('#sources').append(b);
   }
+  setupPrefs();
   initSidebar();
+  initSplitter();
+  setupHome(d);
   fillProjects();
   applyFilters();
 
-  const m = location.hash.match(/conv=([^&]+)/);
-  if (m) {
-    const id = decodeURIComponent(m[1]);
-    if (state.index.some(c => c.id === id)) openConv(id, '');
-  }
-
-  let timer;
-  $('#q').addEventListener('input', () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { if (state.mode === 'full') clearFull(); else applyFilters(); }, 120);
-  });
-  $('#q').addEventListener('keydown', e => {
-    if (e.key === 'Enter') fullSearch($('#q').value);
-    if (e.key === 'Escape') { $('#q').value = ''; clearFull(); }
-  });
-  $('#btn-full').onclick = () => {
-    if (state.mode === 'full') clearFull(); else fullSearch($('#q').value);
+  const hashId=()=>{
+    const m=location.hash.match(/conv=([^&]+)/);
+    try{return m?decodeURIComponent(m[1]):''}catch{return ''}
   };
+  const initial=state.byId.get(hashId());
+  if(initial)openConv(initial.id,'');
+  else showHome(false);
+  addEventListener('hashchange',()=>{
+    const id=hashId();
+    if(!id)return showHome(false);
+    if(id&&id!==state.conv?.id&&state.byId.has(id))openConv(id,'');
+  });
+  if(state.settings.pin && innerWidth>1250){$('#tp-forks').checked=true;state.treeTouched=true}
+  $('.mask').onclick=()=>setSidebar(true,false);
+  let timer;
+  function search(full,wait=0){
+    clearTimeout(timer);ftToken++;
+    state.mode=full?'full':'title';state.hits=null;state.query='';
+    $('#btn-full').classList.toggle('on',full);$('#by-title').classList.toggle('on',!full);
+    $('#q').placeholder=full?'搜尋所有分支':'搜尋標題';
+    timer=setTimeout(()=>{if(full&&$('#q').value.trim())fullSearch($('#q').value);else applyFilters()},wait);
+  }
+  $('#q').oninput=()=>search(state.mode==='full',state.mode==='full'?380:90);
+  $('#q').onkeydown=e=>{if(e.isComposing)return;
+    if(e.key==='Enter')search(true);
+    if(e.key==='Escape'){$('#q').value='';search(false)}
+  };
+  $('#btn-full').onclick=()=>{search(true);$('#q').focus()};
+  $('#by-title').onclick=()=>{search(false);$('#q').focus()};
   $('#proj').onchange = () => { fillProjects(); applyFilters(); };
   $('#proj-name').onclick = renameGroup;
   $('#proj-save').onclick = e => { e.preventDefault(); exportNames(); };
@@ -799,30 +991,716 @@ async function init() {
   $('#sort').onchange = applyFilters;
   $('#btn-tree').onclick = () => {
     if ($('#treepanel').hidden) openTree();
-    else $('#treepanel').hidden = true;
+    else closeTree(true);
   };
-  $('#tp-close').onclick = () => { $('#treepanel').hidden = true; };
+  $('#tp-close').onclick = () => closeTree(true);
   $('#tp-forks').onchange = () => { state.treeTouched = true; renderTree(true); };
+  $('#btn-png').onclick=openPng;
   $('#btn-md').onclick = exportMd;
   $('#btn-html').onclick = () => exportHtml($('#embed-assets').checked);
   $('#btn-jsonl').onclick = exportJsonl;
-  $('#btn-names').onclick = () => {
-    const b = $('#namebox');
-    b.hidden = !b.hidden;
-    if (!b.hidden) { fillNameBox(); $('#nm-user').focus(); }
-  };
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('#exports')||e.target.closest('.menu button'))$('#exports').open=false;
+  });
   let nmTimer;
+  $('#prefs').onclose=()=>{if(nmTimer){clearTimeout(nmTimer);nmTimer=null;saveNameBox()}};
   for (const id of ['#nm-user', '#nm-asst']) {
     $(id).addEventListener('input', () => {
       clearTimeout(nmTimer);
-      nmTimer = setTimeout(saveNameBox, 400);
+      nmTimer = setTimeout(()=>{nmTimer=null;saveNameBox()}, 400);
     });
   }
   $('#nm-apply').onchange = saveNameBox;
   $('#nm-default').onclick = setAsDefault;
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('#treepanel').hidden) $('#treepanel').hidden = true;
-    if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
+    if($('#prefs').open||document.querySelector('dialog[open]'))return;
+    if(e.key==='Escape'){
+      if($('#exports').open)$('#exports').open=false;
+      else if(!$('#treepanel').hidden) closeTree(true);
+      else if(innerWidth<900)setSidebar(true,false);
+    }
+    if(e.key==='/'&&!e.target.matches('input,textarea,select')){e.preventDefault();setSidebar(false,false);$('#q').focus()}
   });
 }
-init();
+function convSource(c){return c.svc||(['gemini','claude'].includes(state.service)?state.service:'chatgpt')}
+function closeTree(manual){
+  $('#treepanel').hidden=true;state.fitSidebar?.();$('#btn-tree').classList.remove('on');
+  if(manual&&innerWidth>1250&&state.settings.pin){state.settings.pin=false;$('#pin').checked=false;saveSettings()}
+}
+function setupPrefs(){
+  const s=state.settings;
+  function apply(){
+    reading(s);
+    $('#font').value=s.size||17;$('#size').textContent=$('#font').value+' px';
+    $('#summary').textContent=({light:'淺色',dark:'深色'}[s.theme]||'系統')+' · '+$('#size').textContent;
+    for(const b of $('#themes').children){b.classList.toggle('on',b.dataset.theme===(s.theme||'auto'));b.setAttribute('aria-pressed',b.classList.contains('on'))}
+    $('#compact').checked=!!s.compact;$('#pin').checked=!!s.pin;
+    document.body.classList.toggle('compact',!!s.compact);
+  }
+  const save=async()=>{$('#save-note').textContent=await saveSettings()?'':'設定無法寫入，僅本次生效。'};
+  apply();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',apply);
+  $('#appearance').onclick=$('#settings').onclick=()=>{
+    $('#namebox').hidden=!state.conv;if(state.conv)fillNameBox();$('#prefs').showModal()};
+  $('#space-check').onclick=async function(){
+    const area=$('#space-info');
+    area.hidden=false;area.textContent='正在統計檔案大小…';this.disabled=true;
+    const size=n=>{
+      if(n===null)return '未統計';
+      const i=Math.min(3,Math.max(0,Math.floor(Math.log(n||1)/Math.log(1024))));
+      return (n/1024**i).toLocaleString('zh-TW',{maximumFractionDigits:2})+' '+['B','KiB','MiB','GiB'][i];
+    };
+    try{
+      const r=await fetch('api/storage',{cache:'no-store'});
+      if(!r.ok)throw Error();
+      const usage=await r.json();
+      area.replaceChildren();
+      for(const [label,key] of [['對話索引','index'],['解壓資料與附件','export'],['仍在此處的已匯入 ZIP','archives']]){
+        const row=el('div');row.append(el('span','',label),el('strong','',size(usage[key])));area.append(row);
+      }
+      area.append(el('p','',(usage.export===null?'舊版資料夾未單獨統計解壓檔。':'')+'索引與附件供閱讀使用，請保留。確認匯入完整後，可將原始 ZIP 移到其他磁碟備存。'));
+    }catch{area.textContent='無法統計，請確認本機檢視器仍在執行。'}
+    finally{this.disabled=false;this.textContent='重新統計'}
+  };
+  $('#done').onclick=()=>$('#prefs').close();
+  $('#prefs').onclick=e=>{if(e.target===$('#prefs')&&!e.target.matches(':hover'))e.target.close()};
+  for(const b of $('#themes').children)b.onclick=()=>{s.theme=b.dataset.theme;apply();save()};
+  const size=n=>{s.size=Math.max(12,Math.min(30,n));apply()};
+  $('#font').oninput=e=>size(+e.target.value);$('#font').onchange=save;
+  for(const [k,d] of [['minus',-1],['plus',1],['reset',0]])$('#'+k).onclick=()=>{size(d?+$('#font').value+d:17);save()};
+  $('#compact').onchange=e=>{s.compact=e.target.checked;apply();renderList(true);save()};
+  $('#pin').onchange=e=>{s.pin=e.target.checked;if(s.pin&&innerWidth>1250){state.treeTouched=true;$('#tp-forks').checked=true;openTree()}else closeTree(false);save()};
+  matchMedia('(max-width:899px)').onchange=e=>setSidebar(e.matches||s.sidebarOff,false);
+  matchMedia('(max-width:1250px)').onchange=e=>{if(e.matches)closeTree(false);else if(s.pin)openTree()};
+}
+// Only the in-memory list gets the overlay. Never export the title map.
+function loadTitles(){
+  let t=state.settings.titles;
+  if(!t||typeof t!=='object'||Array.isArray(t))t=state.settings.titles={};
+  for(const c of state.index){
+    c.originalTitle=c.title;
+    const custom=t[convSource(c)+'/'+c.id];
+    if(typeof custom==='string'&&custom.trim())c.title=custom;
+  }
+}
+function editTitle(){
+  const c=state.byId.get(state.conv?.id);
+  if(!c)return;
+  const key=convSource(c)+'/'+c.id, titles=state.settings.titles;
+  const dlg=$('#title-dialog'),field=$('#title-input'),error=$('#title-error');
+  const reset=$('#title-reset'),cancel=$('#title-cancel'),save=$('#title-save');
+  let busy=false;
+  field.value=c.title;
+  $('#original-title').textContent=c.originalTitle;
+  error.textContent='';
+  reset.disabled=!Object.hasOwn(titles,key);
+  cancel.onclick=()=>dlg.close();
+  dlg.oncancel=e=>{if(busy)e.preventDefault()};
+  async function commit(value){
+    if(busy)return;
+    if(value!==c.originalTitle&&(!value||value.length>180)){
+      error.textContent='請輸入 1～180 個字的標題。';
+      field.focus();return;
+    }
+    if(value===c.title&&!(value===c.originalTitle&&Object.hasOwn(titles,key))){dlg.close();return}
+    const prev=titles[key];
+    busy=save.disabled=cancel.disabled=reset.disabled=field.readOnly=true;
+    if(value===c.originalTitle)delete titles[key];
+    else titles[key]=value;
+    const ok=await saveSettings();
+    busy=save.disabled=cancel.disabled=field.readOnly=false;
+    if(!ok){
+      if(prev===undefined)delete titles[key];else titles[key]=prev;
+      reset.disabled=prev===undefined;
+      error.textContent='儲存失敗，請確認程式仍在執行且資料夾可寫入。';
+      return;
+    }
+    c.title=value;
+    if(state.conv?.id===c.id){
+      state.conv.title=value;
+      setConversationTitle($('#ctitle'),value);
+      $('#ctitle').title=value+'　更新 '+fmtTime(state.conv.update_time);
+    }
+    dlg.close();
+    applyFilters(true);
+  }
+  reset.onclick=()=>commit(c.originalTitle);
+  $('#title-form').onsubmit=e=>{e.preventDefault();return commit(field.value.trim())};
+  dlg.showModal();field.select();
+}
+function isFavorite(c){
+  const key=convSource(c)+'/'+c.id;
+  return state.settings.stars?.[key]??!!c.st;
+}
+function showStar(c){
+  const b=$('#favorite');
+  b.hidden=!c;
+  if(!c)return;
+  const on=isFavorite(c);
+  b.setAttribute('aria-pressed',String(on));
+  b.setAttribute('aria-label',b.title=on?'移除這段對話的星號':'將這段對話加入星號');
+  b.onclick=async()=>{
+    const stars=state.settings.stars??={};
+    const key=convSource(c)+'/'+c.id;
+    const prev=isFavorite(c);
+    stars[key]=!prev;
+    b.disabled=true;
+    try{
+      showStar(c);
+      const info=listItems.get(c.id)?.querySelector('.s');
+      if($('#f-star').checked)applyFilters(true);
+      else if(info){
+        if(prev)info.querySelector('.star')?.remove();
+        else info.append(el('span','star','★'));
+      }
+      if(!await saveSettings()){
+        stars[key]=prev;
+        if(state.conv?.id===c.id)showStar(c);
+        applyFilters();alert('無法儲存星號，請確認檢視器仍在執行且資料夾可寫入。');
+      }
+    }finally{b.disabled=false}
+  };
+}
+
+// Use an off-screen copy to reflow the viewer's own cards at the requested
+// width. No embedded page, script, external media, or imported CSS is run.
+const paperWidth=n=>Math.min(2560,Math.max(640,Math.round(Number(n)||1080)));
+const paperMargin=w=>Math.max(38,Math.min(140,Math.round(w*.0722)));
+const cssNumber=v=>parseFloat(v)||0;
+const hasInk=c=>c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)';
+function roundPath(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  if(r&&ctx.roundRect)ctx.roundRect(x,y,w,h,r);
+  else ctx.rect(x,y,w,h);
+}
+function drawCard(ctx,card,left,top,width){
+  const k=width/card.width;
+  ctx.save();ctx.translate(left,top);ctx.scale(k,k);
+  roundPath(ctx,0,0,card.width,card.height,13);
+  ctx.clip();ctx.fillStyle=card.background;ctx.fillRect(0,0,card.width,card.height);
+  for(const v of card.items){
+    ctx.globalAlpha=v.alpha??1;
+    const {x,y,w,h}=v;
+    if(v.type==='box'){
+      if(hasInk(v.bg)){ctx.fillStyle=v.bg;roundPath(ctx,x,y,w,h,v.r);ctx.fill()}
+      if(v.edge&&hasInk(v.color)){
+        const d=Math.min(v.edge,w/2,h/2);
+        ctx.lineWidth=d;ctx.strokeStyle=v.color;
+        roundPath(ctx,x+d/2,y+d/2,w-d,h-d,v.r.map(n=>Math.max(0,n-d/2)));ctx.stroke();
+      }
+    }else if(v.type==='text'){
+      ctx.fillStyle=v.color;ctx.font=v.font;ctx.textAlign='left';ctx.textBaseline='middle';
+      if('letterSpacing' in ctx)ctx.letterSpacing=v.spacing||'0px';
+      ctx.fillText(v.text,x,y+h/2,w+.6);
+    }else if(v.type==='image'&&v.image){
+      ctx.save();roundPath(ctx,x,y,w,h,v.r||0);ctx.clip();
+      ctx.drawImage(v.image,x,y,w,h);ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+function cssTextLines(node,rect,style,alpha,items){
+  const raw=node.nodeValue;
+  if(!raw.trim())return;
+  const range=document.createRange();
+  const pre=style.whiteSpace.startsWith('pre');
+  const font=style.fontStyle+' '+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+  const emit=(text,r)=>{
+    if(!pre)text=text.replace(/[ \n\r\t]+/g,' ');
+    if(!text.trim()||!r.width||!r.height)return;
+    items.push({type:'text',x:r.left-rect.left,y:r.top-rect.top,w:r.width,h:r.height,
+      text,font,spacing:style.letterSpacing==='normal'?null:style.letterSpacing,color:style.color,alpha});
+  };
+  range.selectNodeContents(node);
+  const lines=range.getClientRects();
+  if(lines.length<=1){if(lines.length)emit(raw,lines[0]);return}
+  // Ask the layout engine where lines break. Use a single draw call for
+  // each run to keep kerning, joined emoji, and accented letters intact.
+  // 換行點用二分搜尋找：每行只量 log(n) 個字，不必每個字都量一次。
+  const n=raw.length;
+  const next=i=>i+(raw.codePointAt(i)>65535?2:1);
+  const seek=i=>{   // 從 i 開始第一個有寬度的字
+    if(i>0&&i<n&&(raw.charCodeAt(i)&0xFC00)===0xDC00)i++;
+    for(;i<n;i=next(i)){
+      range.setStart(node,i);range.setEnd(node,next(i));
+      const r=range.getBoundingClientRect();
+      if(r.width>.01&&r.height)return {i,r};
+    }
+    return {i:n,r:null};
+  };
+  let at=seek(0);
+  while(at.r){
+    const top=at.r.top;
+    let lo=next(at.i),hi=n;
+    while(lo<hi){const mid=(lo+hi)>>1,p=seek(mid);if(!p.r||Math.abs(p.r.top-top)>1)hi=mid;else lo=mid+1}
+    const nx=seek(lo),to=nx.r?nx.i:n;
+    range.setStart(node,at.i);range.setEnd(node,to);
+    emit(raw.slice(at.i,to),range.getBoundingClientRect());
+    at=nx;
+  }
+}
+async function snapshotVisual(source,available,sz){
+  const root=el('div','body png-snapshot');
+  root.setAttribute('aria-hidden','true');
+  root.inert=true;
+  const cssWidth=Math.round(Math.min(1250,Math.max(310,available*20/sz)));
+  root.style.width=cssWidth+'px';
+  const cards=new Map(),loads=[];
+  // Clone only the selected viewer UI, retaining its choices and chart pixels.
+  function clone(e){
+    if(e.nodeType===3)return e.cloneNode();
+    if(e.nodeType!==1||e.matches('iframe,object,embed,script,style,link,video,audio,source,.raw,.think,.att,.ui-fallback,.ui-missing,.ui-clip,.ui-cite,.ui-query,.vhead button,[hidden]'))return null;
+    if(e.matches('img')&&!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(e.getAttribute('src')||''))return null;
+    if(e.matches('svg'))return e.cloneNode(true);
+    const copy=e.cloneNode(false);copy.removeAttribute('id');copy.classList.remove('big');
+    if(e.matches('img')){copy.loading='eager';loads.push(copy.decode())}
+    if(e.matches('canvas')){
+      if(e.redraw)e.redraw();
+      if(!e.width||!e.height)return null;
+      const frozen=el('canvas');frozen.width=e.width;frozen.height=e.height;
+      frozen.getContext('2d').drawImage(e,0,0);
+      cards.set(copy,frozen);copy.style.height='auto';copy.style.aspectRatio=e.width+' / '+e.height;
+    }
+    for(const child of e.childNodes){
+      const v=clone(child);if(v)copy.append(v);
+    }
+    return copy;
+  }
+  const copy=clone(source);
+  if(!copy)throw Error('無法排版此元件');
+  root.append(copy);document.body.append(root);
+  try{
+    if(loads.length)await Promise.all(loads);
+    if(document.fonts?.ready)await document.fonts.ready;
+    if(root.scrollWidth>root.clientWidth+2)root.style.width=Math.min(1800,root.scrollWidth+4)+'px';
+    const base=root.getBoundingClientRect();
+    if(base.height<1||base.width<1||base.height>180000||root.scrollWidth>base.width+4)throw Error('元件尺寸超出範圍');
+    const items=[],pending=[];
+    function box(x,y,w,h,bg,r=[0,0,0,0],alpha=1,edge=0,color=''){
+      if(w>0&&h>0)items.push({type:'box',x,y,w,h,bg,r,edge,color,alpha});
+    }
+    function visit(e,alpha=1){
+      const style=getComputedStyle(e);
+      if(style.display==='none'||style.visibility==='hidden')return;
+      alpha*=Number(style.opacity);
+      const bounds=e.getBoundingClientRect();
+      const x=bounds.left-base.left,y=bounds.top-base.top,w=bounds.width,h=bounds.height;
+      const radius=['TopLeft','TopRight','BottomRight','BottomLeft'].map(k=>{
+        const v=style['border'+k+'Radius'];return v.endsWith('%')?Math.min(w,h)*cssNumber(v)/100:cssNumber(v);
+      });
+      if(e.matches('svg,img,canvas')){
+        if(!w||!h)return;
+        const o={type:'image',x,y,w,h,alpha,r:radius,image:cards.get(e)||e};
+        if(e.matches('svg')){
+          const v=e.cloneNode(true);
+          v.setAttribute('xmlns','http://www.w3.org/2000/svg');v.removeAttribute('style');v.setAttribute('color',style.color);
+          v.setAttribute('width',Math.ceil(w*3));v.setAttribute('height',Math.ceil(h*3));
+          if(!v.hasAttribute('viewBox'))v.setAttribute('viewBox','0 0 '+w+' '+h);
+          const im=new Image();
+          im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(v));
+          o.image=null;pending.push(im.decode().then(()=>{o.image=im}).catch(()=>{}));
+        }
+        items.push(o);return;
+      }
+      const edges=['Top','Right','Bottom','Left'].map(key=>cssNumber(style['border'+key+'Width']));
+      const edge=edges.every(d=>d===edges[0])?edges[0]:0;
+      if(hasInk(style.backgroundColor)||edge)box(x,y,w,h,style.backgroundColor,radius,alpha,edge,style.borderTopColor);
+      if(!edge){
+        const [t,r,b,l]=edges;
+        if(t)box(x,y,w,t,style.borderTopColor);
+        if(b)box(x,y+h-b,w,b,style.borderBottomColor);
+        if(l)box(x,y,l,h,style.borderLeftColor);
+        if(r)box(x+w-r,y,r,h,style.borderRightColor);
+      }
+      if(e.matches('.radio-dot,.values span')){
+        const dot=getComputedStyle(e,'::before'),diameter=cssNumber(dot.width)+(dot.boxSizing==='border-box'?0:2*cssNumber(dot.borderLeftWidth));
+        box(x+cssNumber(style.paddingLeft)+cssNumber(style.borderLeftWidth),y+(h-diameter)/2,diameter,diameter,dot.backgroundColor,[99,99,99,99],1,cssNumber(dot.borderLeftWidth),dot.borderLeftColor);
+      }
+      if(e.matches('.ui-marker:empty')){
+        const list=e.closest('.ui-list'),mark=list?.dataset.marker;
+        const number=mark==='number'?String(Array.from(list.children).indexOf(e.parentElement)+1):mark==='check'?'✓':'';
+        if(number){
+          const size=cssNumber(style.fontSize)*.82;
+          items.push({type:'text',text:number,x:x+w/2-size*number.length*.28,y,w,h,font:'600 '+size+'px system-ui',color:style.color});
+        }else if(mark!=='none')box(x+w/2-3,y+h/2-3,6,6,style.color,[4,4,4,4]);
+      }
+      if(e.matches('.ui-li:not(:last-child)')&&e.parentElement.dataset.connector!=='none'){
+        const dot=e.querySelector('.ui-marker')?.getBoundingClientRect();
+        if(dot)box(dot.left-base.left+dot.width/2-1,dot.bottom-base.top+2,2,e.nextElementSibling.getBoundingClientRect().top-dot.bottom-4,style.borderColor&&getComputedStyle(root).getPropertyValue('--line'));
+      }
+      if(e.matches('input[type=range]')){
+        const t=Math.max(0,Math.min(1,(+e.value-Number(e.min))/(Number(e.max)-Number(e.min)||1)));
+        box(x,y+h/2-2,w,4,getComputedStyle(root).getPropertyValue('--line'));
+        box(x+t*(w-12),y+h/2-6,12,12,getComputedStyle(root).getPropertyValue('--blue'),[6,6,6,6]);
+      }
+      for(const n of e.childNodes){
+        if(n.nodeType===3)cssTextLines(n,base,style,alpha,items);
+        else if(n.nodeType===1)visit(n,alpha);
+      }
+    }
+    visit(copy);
+    await Promise.all(pending);
+    if(!items.length)throw Error('元件沒有可見內容');
+    return {width:base.width,height:base.height,background:getComputedStyle(root).backgroundColor,items};
+  }finally{root.remove()}
+}
+async function prepareVisuals(parts,opts,stillActive){
+  const available=opts.width-2*paperMargin(opts.width);
+  let rendered=0,fallback=0;
+  for(const part of parts){
+    const list=[];
+    for(const b of part.blocks){
+      if(b.kind!=='visual'){list.push(b);continue}
+      if(!stillActive())return;
+      try{
+        if(b.source.querySelector?.("svg[data-icon]"))await richMessage.loadIcons();
+        const card=await snapshotVisual(b.source,available-(part.user?56:0),opts.size);
+        list.push({kind:'card',card});rendered++;
+      }catch{
+        const text=articleBlocks(b.source);
+        list.push(...text);fallback++;
+      }
+      if((rendered+fallback)%8===0)await new Promise(ok=>setTimeout(ok,0));
+    }
+    part.blocks=list;
+  }
+  return {rendered,fallback};
+}
+
+// Article images. Lay out once, then paint the preview and download from the same list.
+const papers={
+  cream:['#fbf7ed','#322f2a','#8b583b','#ded6c5','#f1ebdd'],
+  white:['#ffffff','#20242b','#335799','#dce2ea','#f1f5fa'],
+  ink:['#191e28','#ebedf2','#a8c8fb','#414a5b','#242c39']
+};
+function planArticle(parts,opts){
+  const [bg,ink,accent,line,wash]=papers[opts.paper]||papers.cream;
+  const w=paperWidth(opts.width), margin=paperMargin(w), inner=w-margin*2, size=opts.size;
+  const face=opts.serif?'"Songti TC","Noto Serif TC","PMingLiU","Noto Serif CJK TC",serif':'"Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",sans-serif';
+  const ruler=document.createElement('canvas').getContext('2d');
+  const pieces=[],widths=new Map();
+  const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh-Hant',{granularity:'grapheme'}):null;
+  let y=76;
+  const font=(sz,bold,italic,mono)=> (italic?'italic ':'')+(bold?'700 ':'400 ')+sz+'px '+(mono?'Consolas,monospace':face);
+  function rect(x,top,width,height,color){pieces.push({x,top,width,height,color})}
+  function layout(runs,max,sz,bold=false,mono=false){
+    const out=[];
+    let used=0,arr=[],last=null;
+    function wrap(){out.push(arr);arr=[];used=0;last=null}
+    function token(s,f){
+      if(s==='\n'){wrap();return}
+      if(!used&&!mono&&/^\s+$/.test(s))return;
+      const key=f+'|'+s;
+      if(!widths.has(key)){ruler.font=f;widths.set(key,ruler.measureText(s).width)}
+      const dx=widths.get(key);
+      if(dx>max&&s.length>1&&/^[A-Za-z0-9_./:%-]+$/.test(s)){for(const ch of s)token(ch,f);return}
+      if(used+dx>max&&arr.length){
+        // Move the last character with its closing mark, instead of placing
+        // a Chinese punctuation mark alone on the next line.
+        const close=/^[，。、？！：；」』）》】…,.!?]$/.test(s);
+        if(!mono&&last&&(close||/^[「『（《【]$/.test(last.s))&&last.dx+dx<=max&&used>last.dx){
+          const saved=last,tail=arr.at(-1);
+          tail.s=tail.s.slice(0,-saved.s.length);
+          if(!tail.s)arr.pop();
+          wrap();token(saved.s,saved.f);
+        }else wrap();
+        if(!used&&!mono&&/^\s+$/.test(s))return;
+      }
+      const prev=arr.at(-1);
+      if(prev?.f===f)prev.s+=s;
+      else arr.push({x:used,s,f});
+      used+=dx;last={s,f,dx};
+    }
+    for(const r of runs){
+      const f=font(sz,bold||r.bold,r.italic,mono);
+      const words=r.s.replace(/\r/g,'').replace(/\t/g,'    ').match(/[a-zA-Z0-9_./:%-]+|[^a-zA-Z0-9_./:%-]+/gu)||[];
+      for(const word of words){
+        if(/^[a-zA-Z0-9_./:%-]/.test(word))token(word,f);
+        else if(segmenter)for(const v of segmenter.segment(word))token(v.segment,f);
+        else for(const v of word)token(v,f);
+      }
+    }
+    if(arr.length)wrap();
+    return out;
+  }
+  function drawRows(rows,x,top,step,color){
+    for(const row of rows){
+      for(const part of row)pieces.push({x:x+part.x,top,height:step,f:part.f,s:part.s,color});
+      top+=step;
+    }
+    return top;
+  }
+  function label(s,sz,bold,color,x=margin,width=inner){
+    y=drawRows(layout([{s}],width,sz,bold),x,y,Math.round(sz*1.55),color);
+  }
+  function table(b,x,max){
+    const n=Math.max(...b.rows.map(r=>r.length),1);
+    const sz=Math.min(32,size-3),lh=Math.round(sz*1.5);
+    if(n>Math.min(6,Math.floor(max/100))){
+      for(const [index,r] of b.rows.entries()){
+        if(index===0&&b.head)continue;
+        for(const [k,s] of r.entries())label((b.head&&b.rows[0][k]?b.rows[0][k]+'　':'')+s,sz,false,ink,x,max);
+        y+=16;rect(x,y,max,2,line);y+=14;
+      }
+      return;
+    }
+    const col=max/n;
+    for(const [i,r] of b.rows.entries()){
+      const strong=i===0&&b.head;
+      const rows=r.map(s=>layout([{s}],col-34,sz,strong));
+      const h=Math.max(1,...rows.map(lines=>lines.length))*lh+24;
+      if(strong)rect(x,y,max,h,wash);
+      rect(x,y,max,2,line);
+      rows.forEach((v,j)=>{rect(x+col*j,y,2,h,line);drawRows(v,x+col*j+13,y+12,lh,ink)});
+      rect(x+max-2,y,2,h,line);y+=h;
+    }
+    rect(x,y,max,2,line);y+=24;
+  }
+  if(opts.title){
+    rect(margin,y,60,6,accent);y+=24;
+    label(opts.title,Math.round(size*1.41),true,ink);y+=24;rect(margin,y,inner,2,line);y+=34;
+  }
+  for(const [idx,part] of parts.entries()){
+    if(idx&&!part.user&&!parts[idx-1].user){
+      y+=10;rect(w/2-46,y,92,3,line);y+=32;
+    }
+    if(opts.names){label(part.name,27,true,accent);y+=12}
+    const pad=part.user?28:0;
+    let userBox;
+    if(part.user){rect(margin,y,inner,0,wash);userBox=pieces.at(-1);y+=22}
+    for(const b of part.blocks){
+      if(b.kind==='card'){
+        const width=inner-2*pad;
+        const height=Math.ceil(width*b.card.height/b.card.width);
+        pieces.push({x:margin+pad,top:y+6,width,height,card:b.card});
+        y+=height+Math.round(size*.82);
+        continue;
+      }
+      const inset=pad+Math.min(5,b.depth||0)*28;
+      const x=margin+inset,max=inner-inset-pad;
+      if(b.kind==='hr'){y+=12;rect(x,y,max,2,line);y+=30;continue}
+      if(b.kind==='table'){table(b,x,max);continue}
+      const pre=b.kind==='pre',quote=b.kind==='quote',h=b.kind==='h1'||b.kind==='h2';
+      const sz=Math.round(size*(h?(b.kind==='h1'?1.34:1.16):pre?.82:part.user?.92:1));
+      const extra=pre||quote?26:0;
+      if(h)y+=10;
+      const rows=layout(b.runs,max-2*extra,sz,h,pre),step=Math.round(sz*(pre?1.55:h?1.58:1.83));
+      if(pre){rect(x,y,max,rows.length*step+34,wash);y+=17}
+      if(quote)rect(x,y+6,5,Math.max(6,rows.length*step-12),accent);
+      y=drawRows(rows,x+extra,y,step,quote?accent:ink);
+      y+=pre?43:b.depth?10:Math.round(size*.58);
+      if(y>250000)throw Error('選取內容太長，請縮小範圍或調小字級。');
+    }
+    if(part.user){userBox.height=y-userBox.top+6;y+=38}
+  }
+  const height=Math.ceil(y+50);
+  if(height>250000)throw Error('長圖高度超過上限，請減少回覆數量。');
+  // 同一張圖的預覽與下載分別按 4096、768 px 分段繪製。保留跨段的背景和繪製順序。
+  return {w,height,pieces,bg};
+}
+function bandPieces(plan,offset,h){
+  if(h===plan.height || plan.pieces.length<128)return plan.pieces;
+  const step=offset%4096===0 && h===Math.min(4096,plan.height-offset)?4096:768;
+  if(offset%step || h!==Math.min(step,plan.height-offset))return plan.pieces;
+  const bands=plan.bands??={};
+  if(!bands[step]){
+    const rows=Array.from({length:Math.ceil(plan.height/step)},()=>[]);
+    for(const p of plan.pieces){
+      const start=Math.max(0,Math.ceil((p.top-6)/step)-1);
+      const end=Math.min(rows.length-1,Math.floor((p.top+p.height+6)/step));
+      for(let i=start;i<=end;i++)rows[i].push(p);
+    }
+    bands[step]=rows;
+  }
+  return bands[step][offset/step]||[];
+}
+function paintArticle(plan,canvas,offset=0,h=plan.height,scale=1){
+  canvas.width=Math.ceil(plan.w*scale);canvas.height=Math.ceil(h*scale);
+  const ctx=canvas.getContext('2d',{alpha:false});
+  if(!ctx)throw Error('瀏覽器無法建立畫布，請減少選取的回覆。');
+  ctx.fillStyle=plan.bg;ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.scale(scale,scale);ctx.textBaseline='middle';
+  for(const piece of bandPieces(plan,offset,h)){
+    const y=piece.top-offset;
+    if(y+piece.height< -6||y>h+6)continue;
+    if(piece.card){drawCard(ctx,piece.card,piece.x,y,piece.width);continue}
+    ctx.fillStyle=piece.color;
+    if(piece.f){ctx.font=piece.f;ctx.fillText(piece.s,piece.x,y+piece.height*.5)}
+    else ctx.fillRect(piece.x,y,piece.width,piece.height);
+  }
+  return ctx;
+}
+// PNG stream with a bounded raster working set. All bands belong to ONE image.
+async function articlePNG(plan,progress){
+  const canvas=document.createElement('canvas');
+  if((plan.height<=12500&&plan.w*plan.height<=16000000)||typeof CompressionStream==='undefined'){
+    if(plan.height>30000)throw Error('此瀏覽器無法輸出這麼長的單圖，請減少選取的回覆。');
+    paintArticle(plan,canvas);
+    return await new Promise((ok,no)=>canvas.toBlob(b=>b?ok(b):no(Error('PNG 產生失敗，請縮小範圍。')),'image/png'));
+  }
+  function u32(n){return new Uint8Array([n>>>24,n>>>16,n>>>8,n])}
+  const crcTable=Uint32Array.from({length:256},(_,n)=>{
+    for(let j=0;j<8;j++)n=n&1?0xedb88320^(n>>>1):n>>>1;
+    return n;
+  });
+  const bytes=[new Uint8Array([137,80,78,71,13,10,26,10])];
+  function chunk(name,buf){
+    const key=new TextEncoder().encode(name);
+    let crc=-1;
+    for(const arr of [key,buf])for(let i=0;i<arr.length;i++)crc=(crc>>>8)^crcTable[(crc^arr[i])&255];
+    bytes.push(u32(buf.length),key,buf,u32(~crc));
+  }
+  chunk('IHDR',new Uint8Array([...u32(plan.w),...u32(plan.height),8,6,0,0,0]));
+  const stream=new CompressionStream('deflate'),writer=stream.writable.getWriter();
+  const collect=stream.readable.pipeTo(new WritableStream({write(data){chunk('IDAT',data)}}));
+  try{
+    const pitch=plan.w*4;
+    for(let y=0;y<plan.height;y+=768){
+      const h=Math.min(768,plan.height-y);
+      const ctx=paintArticle(plan,canvas,y,h),rgba=ctx.getImageData(0,0,plan.w,h).data;
+      const rows=new Uint8Array((pitch+1)*h);
+      for(let i=0;i<h;i++)rows.set(rgba.subarray(i*pitch,i*pitch+pitch),i*(pitch+1)+1);
+      await writer.write(rows);
+      progress(Math.round(100*(y+h)/plan.height));
+    }
+    await writer.close();await collect;
+  }catch(e){await writer.abort().catch(()=>{});await collect.catch(()=>{});throw e}
+  chunk('IEND',new Uint8Array());
+  return new Blob(bytes,{type:'image/png'});
+}
+function collectReplies(thread){
+  const replies=[];let users=[];
+  for(const box of thread.children){
+    if(box.classList.contains('user'))users.push(box);
+    if(box.dataset.answer){
+      replies.push({box,no:Number(box.dataset.answer),users});users=[];
+    }
+  }
+  return replies;
+}
+function selectParts(replies,selected,withUsers,names,blocksOf){
+  const parts=[];
+  for(const r of replies){
+    if(!selected.has(r.no))continue;
+    if(withUsers)for(const user of r.users){
+      const blocks=blocksOf(user);
+      if(blocks.length)parts.push({blocks,user:true,name:names.u});
+    }
+    const blocks=blocksOf(r.box);
+    if(blocks.length)parts.push({blocks,user:false,name:names.a});
+  }
+  return parts;
+}
+function openPng(){
+  const thread=$('#thread'),replies=collectReplies(thread);
+  if(!replies.length){alert('目前的分支沒有可匯出的 AI 文字回覆。');return}
+  const dialog=$('#png-dialog'),pick=$('#png-pick'),stage=$('#png-stage'),note=$('#png-status');
+  const first=$('#png-first'),last=$('#png-last'),save=$('#png-save'),close=$('#png-close');
+  const title=state.conv.title,labels=activeNames(),names={u:labels.u||'你',a:labels.a||svcName()};
+  const widthInput=$('#png-width'),ruler=$('#png-ruler'),visual=$('#png-visual');
+  const widths=dialog.querySelectorAll('[data-px]');
+  const plainCache=new WeakMap(),visualCache=new WeakMap();
+  const blocksOf=box=>{
+    const cache=visual.checked?visualCache:plainCache;
+    if(!cache.has(box))cache.set(box,articleBlocks(box.querySelector('.body'),visual.checked));
+    return cache.get(box);
+  };
+  let paper=dialog.dataset.paper||'cream',plan=null,timer,busy=false,suffix='';
+  let generation=0;
+  const total=replies.length;
+  const top=$('#chead').getBoundingClientRect().bottom;
+  const current=replies.find(r=>r.box.getBoundingClientRect().bottom>top)?.no||1;
+  first.max=last.max=total;first.value=last.value=current;
+  $('#png-total').textContent='共 '+total+' 則';
+  pick.replaceChildren();
+  const boxes=replies.map(({no,box})=>{
+    const x=state.conv.nodes[box.dataset.node]?.x||'';
+    const hint=firstLine(plainText(richMessage.separateResidue(x).text),95)||'視覺化內容';
+    const row=el('label','png-pick-row'),check=el('input');
+    check.type='checkbox';check.checked=no===current;check.onchange=()=>{sync();refresh()};
+    row.title=hint;row.append(check,el('small','','#'+no),el('span','',hint));pick.append(row);return check;
+  });
+  function selected(){return boxes.flatMap((b,i)=>b.checked?[i+1]:[])}
+  function sync(){
+    const s=selected();first.value=s[0]??'';last.value=s.at(-1)??'';
+  }
+  function range(){
+    const a=Number(first.value),b=Number(last.value);
+    boxes.forEach((box,i)=>box.checked=Number.isInteger(a)&&Number.isInteger(b)&&a>=1&&b<=total&&a<=i+1&&i+1<=b);
+    refresh();
+  }
+  function refresh(){
+    if(busy)return;
+    const ticket=++generation;
+    const active=()=>ticket===generation&&dialog.open;
+    clearTimeout(timer);save.disabled=true;plan=null;stage.replaceChildren();
+    const px=+widthInput.value;
+    if(!Number.isInteger(px)||px<640||px>2560){note.textContent='請輸入 640 至 2560 的整數寬度。';return}
+    const nums=selected();
+    if(!nums.length){note.textContent='請勾選回覆，或輸入有效的起訖編號。';return}
+    note.textContent='正在排版…';
+    timer=setTimeout(async()=>{
+      try{
+        const parts=selectParts(replies,new Set(nums),$('#png-users').checked,names,blocksOf);
+        const opts={width:px,size:+$('#png-size').value,paper,serif:$('#png-face').value==='serif',names:$('#png-names').checked,title:$('#png-title').checked?title:''};
+        const result=await prepareVisuals(parts,opts,active);
+        if(!active())return;
+        const count=parts.filter(p=>!p.user&&p.blocks.length).length;
+        if(!count)throw Error('所選回覆沒有可匯出的內容。');
+        const data=planArticle(parts,opts);
+        const scale=data.height*data.w>60000000 ? .125 : data.height*data.w>22000000 ? .25 : .5;
+        for(let y=0;y<data.height;y+=4096){
+          const canvas=el('canvas');paintArticle(data,canvas,y,Math.min(4096,data.height-y),scale);stage.append(canvas);
+        }
+        stage.parentElement.scrollTop=0;
+        suffix=nums.length===1?'第'+nums[0]+'則':nums.length===nums.at(-1)-nums[0]+1?'第'+nums[0]+'-'+nums.at(-1)+'則':'選取'+nums.length+'則';
+        note.textContent=count+' 則 AI 回覆'+(count!==nums.length?'（略過無文字內容）':'')+' · '+data.w+' × '+data.height+' px'+(result.rendered?' · '+result.rendered+' 個視覺區塊':'')+(result.fallback?' · '+result.fallback+' 個區塊僅保留可讀文字':'');
+        plan=data;save.disabled=false;
+      }catch(e){if(active())note.textContent=e.message}
+    },100);
+  }
+  function changeWidth(value,commit=true){
+    const w=paperWidth(value);
+    if(commit)widthInput.value=w;
+    ruler.value=w;
+    for(const button of widths)button.setAttribute('aria-pressed',String(+button.dataset.px===+widthInput.value));
+    refresh();
+  }
+  ruler.oninput=()=>changeWidth(ruler.value);
+  widthInput.oninput=()=>changeWidth(widthInput.value,false);
+  widthInput.onchange=()=>changeWidth(widthInput.value);
+  for(const button of widths)button.onclick=()=>changeWidth(button.dataset.px);
+  visual.onchange=refresh;
+  first.oninput=last.oninput=range;
+  $('#png-all').onclick=()=>{first.value=1;last.value=total;range()};
+  const themes=dialog.querySelectorAll('[data-paper]');
+  for(const btn of themes)btn.onclick=()=>{
+    paper=dialog.dataset.paper=btn.dataset.paper;
+    for(const b of themes)b.setAttribute('aria-pressed',String(b===btn));
+    refresh();
+  };
+  for(const k of ['users','title','names','size','face'])$('#png-'+k).onchange=refresh;
+  close.onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  dialog.onclose=()=>{
+    generation++;clearTimeout(timer);stage.replaceChildren();pick.replaceChildren();plan=null;
+    for(const b of dialog.querySelectorAll('button,input,select')){b.onclick=b.onchange=b.oninput=null}
+    dialog.oncancel=dialog.onclose=null;
+  };
+  save.onclick=async()=>{
+    if(!plan||busy)return;
+    busy=save.disabled=close.disabled=true;
+    const controls=dialog.querySelector('.png-controls');controls.inert=true;
+    note.textContent='正在產生 PNG…';
+    try{
+      const img=await articlePNG(plan,p=>note.textContent='正在產生 PNG… '+p+'%');
+      download(img,safeName(title)+'_'+suffix+'.png');
+      note.textContent='已產生長圖 · '+plan.w+' × '+plan.height+' px';
+    }catch(e){note.textContent=e.message||'匯出失敗，請減少回覆數量。'}
+    finally{busy=save.disabled=close.disabled=controls.inert=false}
+  };
+  dialog.showModal();
+  pick.scrollTop=Math.max(0,boxes[current-1].parentElement.offsetTop-pick.offsetTop-45);
+  refresh();
+}
+
+init().catch(e=>{$('#empty').hidden=false;$('#home').hidden=true;$('#intro').textContent='無法讀取索引。'+e.message});

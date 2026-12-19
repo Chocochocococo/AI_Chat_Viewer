@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "AI備份檢視器"
 
 # 要打包進 exe 的前端檔案
-ASSETS = ["index.html", "files.html", "knowledge.html", "export-template.html",
-          "core.js", "app.js", "style.css"]
+ASSETS = [os.path.join("..", "使用說明.html"), "index.html", "files.html", "knowledge.html", "export-template.html",
+          "marked.js", "visual.js", "components.js", "icons.js", "AI-Viewer.svg", "AI-Viewer.ico", "LICENSES.md", "core.js", "app.js", "style.css"]
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -43,7 +43,7 @@ def main():
 
     cmd = [sys.executable, "-m", "PyInstaller",
            "--onefile", "--console", "--clean", "--noconfirm",
-           "--name", NAME,
+           "--name", NAME, "--icon", os.path.join(HERE, "AI-Viewer.ico"),
            "--distpath", os.path.join(HERE, "dist"),
            "--workpath", os.path.join(HERE, "build_tmp"),
            "--specpath", os.path.join(HERE, "build_tmp")]
@@ -56,7 +56,7 @@ def main():
     for mod in ("tkinter", "unittest", "doctest", "pydoc", "lib2to3",
                 "sqlite3", "multiprocessing", "pdb"):
         cmd += ["--exclude-module", mod]
-    for m in ("build", "claude_build", "build_all", "importer", "paths", "serve"):
+    for m in ("build", "claude_build", "claude_items", "gemini_build", "build_all", "importer", "paths", "serve"):
         cmd += ["--hidden-import", m]
     cmd.append(os.path.join(HERE, "launch.py"))
 

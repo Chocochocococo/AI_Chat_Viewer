@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><style>svg{--paper:#fff;color:#233442}@media(prefers-color-scheme:light){svg{--paper:#233442;color:#fff}}</style><rect width="96" height="96" rx="18" fill="var(--paper)"/><g fill="var(--paper)" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 33H18Q16 33 16 35V65Q16 67 18 67H39Q44 70.5 49 67H70Q72 67 72 65V35Q72 33 69 33H65" fill="currentColor"/>
+<path d="M22 30.5 Q19 30 19 32 V64 Q32 60.5 44 66 Q55 61 69 64 V32 Q69 30 65.5 30.5"/>
+<path d="M44 66Q36 58 23 59Q22 59 22 58V28Q22 27 23 27Q35 26.5 44 33.5Q52 26.5 64.5 27Q65.5 27 65.5 28V58Q65.5 59 64 59Q53 58 44 66ZM44 33.5V66"/>
+<path d="M73.5 52.5C85 49 84 65 72 67L72.5 64C79.5 62 81 53 73.5 55.5Z"/>
+<path d="M52 49.5C52 56 52 67 55 71Q57 73.4 63 73.4Q69 73.4 71 71C74 67 74 56 74 49.5Q74 46 63 46Q52 46 52 49.5Z"/>
+<ellipse cx="63" cy="49.5" rx="11" ry="3.5"/>
+<path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
+</g></svg>

@@ -1,103 +1,220 @@
-<!DOCTYPE html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChatGPT 備份檢視器</title>
-<link rel="stylesheet" href="style.css?v=20260817k">
-</head>
-<body>
+<!doctype html><html lang="zh-Hant"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 備份檢視器 v1.4.3</title><link rel="stylesheet" href="style.css?v=143">
+<link id="book-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2218%22%20fill%3D%22%23ffffff%22%2F%3E%3Cg%20fill%3D%22%23ffffff%22%20stroke%3D%22%23233442%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%3Cpath%20d%3D%22M22%2033H18Q16%2033%2016%2035V65Q16%2067%2018%2067H39Q44%2070.5%2049%2067H70Q72%2067%2072%2065V35Q72%2033%2069%2033H65%22%20fill%3D%22%23233442%22%2F%3E%0A%0A%3Cpath%20d%3D%22M44%2066Q36%2058%2023%2059Q22%2059%2022%2058V28Q22%2027%2023%2027Q35%2026.5%2044%2033.5Q52%2026.5%2064.5%2027Q65.5%2027%2065.5%2028V58Q65.5%2059%2064%2059Q53%2058%2044%2066ZM44%2033.5V66%22%2F%3E%0A%3Cpath%20d%3D%22M73.5%2052.5C85%2049%2084%2065%2072%2067L72.5%2064C79.5%2062%2081%2053%2073.5%2055.5Z%22%2F%3E%0A%3Cpath%20d%3D%22M52%2049.5C52%2056%2052%2067%2055%2071Q57%2073.4%2063%2073.4Q69%2073.4%2071%2071C74%2067%2074%2056%2074%2049.5Q74%2046%2063%2046Q52%2046%2052%2049.5Z%22%2F%3E%0A%3Cellipse%20cx%3D%2263%22%20cy%3D%2249.5%22%20rx%3D%2211%22%20ry%3D%223.5%22%2F%3E%0A%3Cpath%20d%3D%22M53.5%2051Q63%2047%2072.5%2051Q63%2055%2053.5%2051%22%20fill%3D%22%23233442%22%20stroke%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20fill%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20fill%3D%22none%22%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E"></head><body>
 <div id="app">
-  <aside id="sidebar">
-    <div class="side-head">
-      <div class="brand">
-        <button id="side-hide" class="sidebtn" title="收合側欄（Ctrl+B）">«</button>
-        <span id="brand-text">ChatGPT 備份</span>
-      </div>
-      <div class="entries">
-        <a href="files.html" id="link-files" class="liblink" title="ChatGPT 匯出的所有圖片與附件">📁 GPT檔案庫</a>
-        <a href="knowledge.html" id="link-know" class="liblink" title="Claude 專案裡上傳的知識庫檔案" hidden>📚 Claude專案知識庫</a>
-      </div>
-      <div class="searchrow">
-        <input id="q" type="search" placeholder="搜尋標題…" autocomplete="off">
-        <button id="btn-full" title="在所有訊息內容中搜尋">全文</button>
-      </div>
-      <div class="projrow">
-        <select id="proj" title="匯出檔只有專案 ID，名稱要自己命名"></select>
-        <button id="proj-name" title="幫這個專案取名字">✎</button>
-      </div>
-      <a id="proj-save" class="projsave" href="#" hidden
-         title="放進 _viewer/ 再跑一次 build.py，名稱就會固定下來">💾 存成 project-names.json</a>
-      <div class="filters">
-        <label><input type="checkbox" id="f-branch"> 只看有分支</label>
-        <label><input type="checkbox" id="f-star"> 已加星號</label>
-        <select id="sort">
-          <option value="ut">最近更新</option>
-          <option value="ct">建立時間</option>
-          <option value="n">訊息最多</option>
-          <option value="br">分支最多</option>
-          <option value="title">標題</option>
-        </select>
-      </div>
-      <div id="counts" class="counts"></div>
-    </div>
-    <div id="list" class="list"></div>
-  </aside>
+<aside id="sidebar">
+<div class="side-head">
+<div class="brand"><button id="go-home" title="回到首頁" aria-label="回到首頁"><b><svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 96 96"><g fill="var(--paper)" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 33H18Q16 33 16 35V65Q16 67 18 67H39Q44 70.5 49 67H70Q72 67 72 65V35Q72 33 69 33H65" fill="currentColor"/>
 
-  <button id="side-show" class="sidebtn floating" title="展開側欄（Ctrl+B）" hidden>»</button>
-
-  <main id="main">
-    <div id="empty" class="empty">
-      <h1>ChatGPT 備份檢視器</h1>
-      <p>從左側選一個對話。有分支的對話會在訊息上方出現 <span class="pill">‹ 2/3 ›</span> 切換器，右上角的「分支圖」可以看到整棵樹。</p>
-    </div>
-
-    <div id="conv" hidden>
-      <header id="chead">
-        <div class="ctitle-row">
-          <h2 id="ctitle"></h2>
-          <div class="chead-actions">
-            <button id="btn-tree">分支圖</button>
-            <button id="btn-html" title="匯出成一個獨立 HTML，含所有分支">匯出 HTML</button>
-            <button id="btn-md" title="匯出目前這條路徑為 Markdown">匯出 MD</button>
-            <button id="btn-jsonl" title="匯出成 SillyTavern 的 .jsonl，分支會變成 swipes">匯出 JSONL</button>
-            <button id="btn-names" title="設定要替換的名字">✎ 名稱</button>
-            <label class="embed" title="把圖片內嵌進 HTML，檔案較大但可單獨帶到別台電腦看">
-              <input type="checkbox" id="embed-assets" checked> 內嵌圖片
-            </label>
-          </div>
-        </div>
-        <div id="cmeta" class="cmeta"></div>
-
-        <div id="namebox" class="namebox" hidden>
-          <label>使用者顯示為<input id="nm-user" type="text" placeholder="你" autocomplete="off"></label>
-          <label>ChatGPT 顯示為<input id="nm-asst" type="text" placeholder="ChatGPT" autocomplete="off"></label>
-          <label class="sw" title="只改畫面上的顯示，原始文本不會被修改">
-            <input type="checkbox" id="nm-apply"> 套用到畫面
-          </label>
-          <button id="nm-default" title="把目前這兩個名字設成所有對話的預設值">設為預設</button>
-          <span id="nm-hint" class="hint"></span>
-        </div>
-      </header>
-      <div id="thread" class="thread"></div>
-    </div>
-
-    <div id="results" hidden class="results"></div>
-  </main>
-
-  <div id="treepanel" hidden>
-    <div class="tp-head">
-      <strong>分支圖</strong>
-      <span id="tp-info" class="tp-info"></span>
-      <label class="tp-opts" title="只列出目前這條路徑，有多個版本的訊息可以點開">
-        <input type="checkbox" id="tp-forks"> 只看目前路徑
-      </label>
-      <button id="tp-close">關閉</button>
-    </div>
-    <div id="tp-body" class="tp-body"></div>
-  </div>
+<path d="M44 66Q36 58 23 59Q22 59 22 58V28Q22 27 23 27Q35 26.5 44 33.5Q52 26.5 64.5 27Q65.5 27 65.5 28V58Q65.5 59 64 59Q53 58 44 66ZM44 33.5V66"/>
+<path d="M73.5 52.5C85 49 84 65 72 67L72.5 64C79.5 62 81 53 73.5 55.5Z"/>
+<path d="M52 49.5C52 56 52 67 55 71Q57 73.4 63 73.4Q69 73.4 71 71C74 67 74 56 74 49.5Q74 46 63 46Q52 46 52 49.5Z"/>
+<ellipse cx="63" cy="49.5" rx="11" ry="3.5"/>
+<path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
+</g></svg></b></button>AI 備份檢視器<button class="flat icon" id="side-hide" title="收合側欄（Ctrl+B）"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button></div>
+<div class="searchrow"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input id="q" type="search" placeholder="搜尋標題" autocomplete="off" aria-label="搜尋對話"><div class="segment"><button id="by-title" class="on">標題</button><button id="btn-full">全文</button></div></div>
+<div class="sources" id="sources"></div>
+<div class="filters"><label><input type="checkbox" id="f-branch"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>有分支</label><label title="只看星號對話。點對話標題旁的星星即可收藏。"><input type="checkbox" id="f-star" aria-label="只看星號對話"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>星號</label><select id="proj" aria-label="專案"></select><button id="proj-name" title="編輯專案或自訂 GPT 名稱" class="icon flat"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></div>
+<a id="proj-save" href="#" hidden>另存專案名稱</a>
+<div class="sortbar"><span id="counts" aria-live="polite"></span><select id="sort" title="清單排序"><option value="ut">最近更新</option><option value="ct">建立時間</option><option value="n">訊息最多</option><option value="br">分支最多</option><option value="title">標題</option></select></div>
 </div>
-<script src="core.js?v=20260817k"></script>
-<script src="app.js?v=20260817k"></script>
-</body>
-</html>
+<div id="list" class="list"></div>
+<div class="side-foot">
+<a href="files.html" class="flat" id="library"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>檔案庫<span><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span></a>
+<button class="flat" id="settings"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>外觀與顯示名稱<span id="summary"></span></button>
+</div></aside>
+<div id="splitter" role="separator" aria-orientation="vertical" aria-label="調整側欄寬度" aria-controls="sidebar" tabindex="0" title="拖曳或用左右鍵調整側欄 · 雙擊還原"></div>
+<button class="mask" aria-label="收合側欄"></button>
+<main id="main">
+<button id="side-show" class="flat icon" title="展開側欄（Ctrl+B）" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
+<section id="home" aria-labelledby="home-title">
+  <div class="mast">  <div class="mark" aria-hidden="true">
+    <svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 96 96"><g fill="var(--paper)" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 33H18Q16 33 16 35V65Q16 67 18 67H39Q44 70.5 49 67H70Q72 67 72 65V35Q72 33 69 33H65" fill="currentColor"/>
+<path d="M22 30.5 Q19 30 19 32 V64 Q32 60.5 44 66 Q55 61 69 64 V32 Q69 30 65.5 30.5"/>
+<path d="M44 66Q36 58 23 59Q22 59 22 58V28Q22 27 23 27Q35 26.5 44 33.5Q52 26.5 64.5 27Q65.5 27 65.5 28V58Q65.5 59 64 59Q53 58 44 66ZM44 33.5V66"/>
+<path d="M73.5 52.5C85 49 84 65 72 67L72.5 64C79.5 62 81 53 73.5 55.5Z"/>
+<path d="M52 49.5C52 56 52 67 55 71Q57 73.4 63 73.4Q69 73.4 71 71C74 67 74 56 74 49.5Q74 46 63 46Q52 46 52 49.5Z"/>
+<ellipse cx="63" cy="49.5" rx="11" ry="3.5"/>
+<path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
+</g></svg>
+  </div>
+  <span class="version">v1.4.3</span><button id="home-prefs" class="flat" type="button">外觀設定</button></div>
+  <h1 id="home-title">AI 備份檢視器</h1>
+  <p class="lead">把 ChatGPT、Claude、Gemini 的官方備份檔，整理成<b>可以搜尋、收藏與匯出</b>的對話紀錄。所有備份都在你的電腦上處理。</p>
+
+  <div class="home-actions">
+    <button class="btn start" id="home-start" type="button"><span id="start-label">開始閱讀</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    <a class="btn" href="#how">怎麼取得備份？</a>
+  </div>
+  
+  <div class="stats" id="home-stats"></div>
+
+  
+  <ol class="steps3">
+    <li><small>STEP 1</small><b>下載官方備份</b>依下方說明申請，下載各平台提供的 ZIP 檔。</li>
+    <li><small>STEP 2</small><b>放到程式旁邊</b>ZIP 放在「AI備份檢視器.exe」同一個資料夾，不用解壓縮。</li>
+    <li><small>STEP 3</small><b>重新啟動檢視器</b>在命令視窗按 Ctrl+C 後重開程式。整理完成後，從左欄選擇對話。</li>
+  </ol>
+
+  
+  <div class="section-head" id="how">
+    <h2>取得備份的方式</h2>
+    <nav class="jump"><a href="#gpt">ChatGPT</a><a href="#claude">Claude</a><a href="#gemini">Gemini</a></nav>
+  </div>
+
+  <section class="svc gpt" id="gpt">
+    <header><span class="monogram">G</span><h3>ChatGPT</h3><span class="chip">已支援</span></header>
+    <p class="sub">可檢視對話分支、圖片、專案與自訂 GPT。</p>
+    <ol class="how">
+      <li>登入 ChatGPT 網頁版，點左下角的頭像。</li>
+      <li><span class="path"><kbd>設定</kbd><span class="sep">›</span><kbd>資料控管</kbd><span class="sep">›</span><kbd>匯出資料</kbd></span>，再按「確認匯出」。</li>
+      <li>收到 OpenAI 的通知後，按連結下載 ZIP。</li>
+    </ol>
+    <p class="note"><b>下載連結只有 24 小時有效</b>，匯出最長可能需要 7 天。</p>
+    <p class="note"><b>找不到原本的專案或 GPTs 名稱？</b> 備份若只附識別碼，檢視器會先用「專案 1」「GPT 1」等編號顯示。從左欄「全部專案」選取項目，再按鉛筆圖示就能在本機命名。</p>
+    <p class="service-note"><a href="https://help.openai.com/zh-hant/articles/7260999-exporting-your-chatgpt-history-and-data" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
+  </section>
+
+  <section class="svc claude" id="claude">
+    <header><span class="monogram">C</span><h3>Claude</h3><span class="chip">已支援</span></header>
+    <p class="sub">可檢視備份中的對話、思考過程、Artifact、專案文件與 Claude Code 寫出的檔案。</p>
+    <ol class="how">
+      <li>用電腦開啟 Claude 網頁版或桌面版（手機 App 無法匯出），點左下角的名字。</li>
+      <li><span class="path"><kbd>設定</kbd><span class="sep">›</span><kbd>隱私</kbd><span class="sep">›</span><kbd>匯出資料</kbd></span>。</li>
+      <li>收到 Anthropic 寄來的信後，按連結下載 ZIP。新版會分成好幾個 ZIP（<code>conversations-000</code>、<code>projects-000</code>…），全部放在一起即可。</li>
+    </ol>
+    <p class="note"><b>下載連結只有 24 小時有效</b>，收到信後請盡早下載。</p>
+    <p class="service-note"><a href="https://support.claude.com/en/articles/9450526-export-your-claude-data" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
+  </section>
+
+  <section class="svc gemini" id="gemini">
+    <header><span class="monogram">✦</span><h3>Gemini</h3><span class="chip">已支援</span></header>
+    <p class="sub">請在「我的活動」中選取聊天紀錄。單獨勾選 Gemini 項目只會匯出 Gems 等資料。</p>
+    <ol class="how">
+      <li>前往 <a href="https://takeout.google.com/" target="_blank" rel="noreferrer">Google 匯出（Takeout）↗</a>，先按「取消全選」。</li>
+      <li>往下找到並勾選 <kbd>我的活動</kbd>，點「包含所有活動資料」，取消全選後只勾選 <kbd>Gemini 系列應用程式</kbd>，按「確定」。</li>
+      <li>如有「多種格式」，建議把活動紀錄改成 <kbd>JSON</kbd>，再按「下一步」建立匯出。</li>
+      <li>下載原始 ZIP，放到檢視器旁再重開程式。也可以放解壓後的 <code>Takeout</code> 資料夾，或單獨放 <code>我的活動.json</code>。</li>
+    </ol>
+    <p class="note"><b>支援 JSON，另試讀部分 HTML 格式。</b>依連結或編號整理對話，缺少識別資料的問答會逐筆顯示。若要查看圖片和文件，建議保留 ZIP。單獨放 JSON 只顯示文字。</p>
+    <p class="note"><b>為什麼標題像一段提問？</b> 活動紀錄若沒有原始標題，檢視器會取第一則提問的開頭代替。點對話標題旁的鉛筆就能改名。長標題會縮小字級，滑鼠停在標題上可查看完整的代用標題。</p>
+    <p class="service-note"><a href="https://support.google.com/gemini/answer/16920332?hl=zh-Hant" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
+  </section>
+
+  <footer class="foot">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    <div>本機閱讀不需要登入。備份和索引可能包含私人訊息，請妥善保存。點選官方說明會另開外部網站。</div>
+  </footer>
+
+</section>
+<div id="empty" hidden><b><svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 96 96"><g fill="var(--paper)" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 33H18Q16 33 16 35V65Q16 67 18 67H39Q44 70.5 49 67H70Q72 67 72 65V35Q72 33 69 33H65" fill="currentColor"/>
+<path d="M22 30.5 Q19 30 19 32 V64 Q32 60.5 44 66 Q55 61 69 64 V32 Q69 30 65.5 30.5"/>
+<path d="M44 66Q36 58 23 59Q22 59 22 58V28Q22 27 23 27Q35 26.5 44 33.5Q52 26.5 64.5 27Q65.5 27 65.5 28V58Q65.5 59 64 59Q53 58 44 66ZM44 33.5V66"/>
+<path d="M73.5 52.5C85 49 84 65 72 67L72.5 64C79.5 62 81 53 73.5 55.5Z"/>
+<path d="M52 49.5C52 56 52 67 55 71Q57 73.4 63 73.4Q69 73.4 71 71C74 67 74 56 74 49.5Q74 46 63 46Q52 46 52 49.5Z"/>
+<ellipse cx="63" cy="49.5" rx="11" ry="3.5"/>
+<path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
+</g></svg></b><h1>AI 備份檢視器</h1><p id="intro">正在讀取對話…</p></div>
+<div id="conv" hidden>
+<header id="chead">
+<div class="headwrap">
+<div class="heading"><div class="titleline"><h2 id="ctitle"></h2>
+<button class="flat" id="rename-title" type="button" title="編輯對話標題" aria-label="編輯對話標題" aria-haspopup="dialog">
+<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m15 5 2-2a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L7 21l-5 1 1-5L15 5Zm0 0 4 4"/></svg></button><button class="flat" id="favorite" type="button" title="加入星號" aria-label="加入星號"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-width="1.75"><path d="m12 2 3.1 6.35 7.05 1.02-5.1 4.94 1.2 7L12 18l-6.25 3.31 1.2-7-5.1-4.94L8.9 8.35Z"/></svg></button></div><div id="cmeta" class="cmeta"></div></div>
+<div class="actions">
+<button id="btn-tree" title="分支圖"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg><span>分支圖</span></button>
+<details id="exports"><summary class="primary" aria-label="匯出對話" title="匯出對話"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><span>匯出</span><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="menu"><button id="btn-html">HTML<small>全部分支與互動預覽</small></button>
+<label><input id="embed-assets" type="checkbox" checked>內嵌圖片</label>
+<button id="btn-png">PNG<small>選取回覆，排成一張長圖</small></button>
+<button id="btn-md">Markdown<small>目前路徑的文字</small></button>
+<button id="btn-jsonl">JSONL<small>SillyTavern 多版本對話</small></button></div></details>
+<button id="appearance" title="外觀與文字大小" class="icon"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 16 2.536-7.328a1.02 1.02 1 0 1 1.928 0L22 16"/><path d="M15.697 14h5.606"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/></svg></button>
+</div></div>
+</header>
+<div id="thread" class="thread"></div>
+</div>
+</main>
+<aside id="treepanel" hidden>
+<div class="tp-head"><strong>分支圖</strong><label><input type="checkbox" id="tp-forks">只看目前路徑</label><button class="icon flat" id="tp-close" title="關閉"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<div class="legend"><i></i>提問<i></i>回答<i></i>其他版本<span id="tp-info"></span></div>
+<div id="tp-body" class="tp-body"></div>
+<div class="tp-note">點選訊息可跳到該處，按 Esc 關閉</div></aside>
+</div>
+<dialog id="title-dialog" aria-labelledby="title-heading">
+  <form id="title-form">
+    <label id="title-heading" for="title-input">編輯對話標題</label>
+    <input type="text" id="title-input" required maxlength="180" autofocus autocomplete="off" aria-describedby="title-help">
+    <div id="title-help">只在本機儲存。匯出時會使用新標題。</div>
+    <div class="title-source">原始標題<div id="original-title"></div></div>
+    <div id="title-error" role="alert"></div>
+    <div class="title-actions">
+      <button type="button" id="title-reset" class="flat">還原原標題</button>
+      <button type="button" id="title-cancel">取消</button>
+      <button type="submit" id="title-save" class="primary">儲存</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="png-dialog" aria-labelledby="png-heading">
+  <div class="png-header"><strong id="png-heading">匯出文章長圖</strong><small>PNG</small><button class="flat" id="png-close" aria-label="關閉">×</button></div>
+  <div class="png-layout">
+    <div class="png-controls">
+      <div class="png-label"><b>選取 AI 回覆</b><small id="png-total"></small></div>
+      <div class="png-range"><label>第 <input type="number" min="1" id="png-first" aria-label="起始回覆"></label><span>至</span><label><input type="number" min="1" id="png-last" aria-label="結束回覆"> 則</label><button id="png-all">全選</button></div>
+      <div class="png-hint">依目前分支編號，也可以逐則勾選。</div>
+      <div id="png-pick"></div>
+      <div class="png-checks">
+        <label><input type="checkbox" id="png-users">包含對應的使用者提問</label>
+        <label><input type="checkbox" id="png-visual" checked>保留視覺化排版</label>
+        <label><input type="checkbox" id="png-title">加上對話標題</label>
+        <label><input type="checkbox" id="png-names">顯示發言者名稱</label>
+      </div>
+      <div class="png-label"><b>紙張與排版</b></div>
+      <div class="png-themes">
+        <button data-paper="cream" aria-pressed="true">米白</button>
+        <button data-paper="white" aria-pressed="false">純白</button>
+        <button data-paper="ink" aria-pressed="false">深色</button>
+      </div>
+      <div class="png-opts">
+        <label>字體<select id="png-face"><option value="serif">明體</option><option value="sans">黑體</option></select></label>
+        <label>字級<select id="png-size"><option value="32">小</option><option value="38" selected>中</option><option value="46">大</option></select></label>
+      </div>
+      <div class="png-widthline">
+        <label for="png-width">圖片寬度</label>
+        <div><input id="png-width" type="number" inputmode="numeric" min="640" max="2560" step="1" value="1080" aria-label="圖片寬度（像素）"> px</div>
+      </div>
+      <input id="png-ruler" type="range" min="640" max="2560" step="10" value="1080" aria-label="調整圖片寬度">
+      <div class="png-presets"><button type="button" data-px="720">720</button><button type="button" data-px="1080" aria-pressed="true">1080</button><button type="button" data-px="1440">1440</button><button type="button" data-px="1920">1920</button></div>
+      <p class="png-hint">可輸入 640～2560 px，文字會依寬度重新換行。</p>
+      <p class="png-hint">簡訊、卡片和圖表會保留目前畫面。略過思考、附件及獨立網頁視窗。</p>
+    </div>
+    <div class="png-preview"><div id="png-stage"></div></div>
+  </div>
+  <div class="png-footer"><div id="png-status" role="status"></div><button class="primary" id="png-save">下載 PNG</button></div>
+</dialog>
+
+<dialog id="prefs"><div class="dhead"><strong>閱讀設定</strong><small>v1.4.3</small><a class="guide-link" href="guide.html" target="_blank" rel="noopener noreferrer" title="在新分頁開啟使用說明"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg>使用說明</a><button class="flat icon" id="done" title="完成"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<h3>外觀</h3><div class="segment" id="themes"><button data-theme="auto"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>跟隨系統</button><button data-theme="light"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>淺色</button><button data-theme="dark"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>深色</button></div>
+<h3>內文字級 <output id="size"></output></h3>
+<div class="sizes"><button id="minus" title="縮小文字">A−</button><input type="range" min="12" max="30" id="font" aria-label="內文字級"><button id="plus" title="放大文字">A＋</button><button id="reset">重設</button></div>
+<div class="sample">留住每一次靈光乍現。<br>Every story has a beginning.</div>
+<label class="option"><input type="checkbox" id="compact">精簡版面，清單顯示最後一則預覽</label>
+<label class="option"><input type="checkbox" id="pin">寬螢幕常駐右側分支圖</label>
+<div id="namebox" hidden><h3>這段對話的顯示名稱</h3>
+<div class="namegrid"><label>使用者顯示為<input id="nm-user" autocomplete="off"></label><label>助理顯示為<input id="nm-asst" autocomplete="off"></label></div>
+<div class="namerow"><label><input type="checkbox" id="nm-apply">套用到畫面</label><button id="nm-default">設為全域預設</button></div><small id="nm-hint"></small></div>
+<div class="space-row"><strong>本機儲存空間</strong><button id="space-check" type="button">查看用量</button></div>
+<div id="space-info" role="status" hidden></div>
+<div id="save-note" role="status"></div></dialog>
+<script src="marked.js?v=143"></script><script src="visual.js?v=143"></script><script src="components.js?v=143"></script><script src="core.js?v=143"></script><script src="app.js?v=143"></script></body></html>
