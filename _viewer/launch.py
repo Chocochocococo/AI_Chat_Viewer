@@ -21,7 +21,7 @@ import serve
 
 
 def main():
-    print("AI 對話備份檢視器")
+    print("Coco Reader")
 
     # 資料夾裡有沒匯入過的備份 zip 就先解進 export/。
     # 先解再印狀態，不然第一次執行時還看不出裡面有哪幾家的備份。

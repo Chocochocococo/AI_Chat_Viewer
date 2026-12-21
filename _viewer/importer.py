@@ -12,7 +12,7 @@
 
 匯入過的 zip 記在 _viewer/imported.json，不會重複解。
 """
-import os, re, json, glob, zipfile, datetime, shutil, tempfile
+import os, re, json, glob, zipfile, datetime, shutil, tempfile, sys
 
 import paths
 import hashlib
@@ -216,9 +216,22 @@ def auto_import(log=print):
     folder = paths.app_dir()
     live = paths.data_dir(False)
     prev = live + ".previous"
-    if not os.path.exists(live) and os.path.isfile(os.path.join(prev, "index.json")):
-        os.rename(prev, live)
-        log("已復原上次中斷前的索引。")
+    if not os.path.exists(live):
+        # A previous cleanup may have left an older (partial) directory behind.
+        backups=[p for p in glob.glob(glob.escape(prev)+"-*") if p[len(prev)+1:].isdigit()]
+        for folder_name in sorted(backups, reverse=True)+[prev]:
+            if os.path.islink(folder_name) or getattr(os,"isjunction",lambda _:False)(folder_name):
+                continue
+            try:
+                with open(os.path.join(folder_name,"index.json"),encoding="utf-8") as f:
+                    idx=json.load(f)
+                if not isinstance(idx,dict) or not isinstance(idx.get("convs"),list):
+                    continue
+                os.rename(folder_name,live)
+                log("已復原上次中斷前的索引。")
+                break
+            except (OSError,ValueError):
+                continue
 
     # 舊版平放的對話 JSON 已有 GPT/Claude 原始資料，只額外匯入 Gemini。
     flat = paths.is_legacy_layout() and (
@@ -268,9 +281,7 @@ def auto_import(log=print):
         try:
             added, skipped, stamp = import_zip(zp, log=log, taken=taken, kind=kind)
         except (ValueError, zipfile.BadZipFile, RuntimeError) as exc:
-            if kind != "gemini":
-                raise
-            log("  未匯入 Gemini：" + str(exc))
+            log("  未匯入 %s：%s" % (service,exc))
             continue
         rec[k] = {"file": os.path.basename(zp), "stamp": stamp,
                   "added": added, "skipped": skipped,
@@ -300,10 +311,22 @@ def auto_import(log=print):
     if not changed and paths.has_data() and not os.path.isfile(os.path.join(live, "claude-items.json")) and (paths.claude_project_dirs() or paths.claude_code_dirs()):
         # v1.4.2-fix-2 起 Claude 的 Artifact 也列進檔案頁，舊索引要重建一次
         changed = True
+    if not changed and paths.has_data() and paths.claude_sources() and not os.path.isfile(os.path.join(live, "claude-v144")):
+        # v1.4.4 起 Claude 對話若有記專案會自動歸類，舊索引要重建一次
+        changed = True
     if not changed and paths.has_data() and paths.gemini_sources() and not os.path.isfile(os.path.join(live,"gemini-v2")):
         # v1.4.0 已有原始活動檔，即使 ZIP 移走了仍可移除非對話項目。
         changed = True
     if not changed and paths.has_data() and (gallery_changed or not os.path.isfile(os.path.join(live,"gemini-files.json"))):
         if paths.gemini_sources():
             gemini_build.gallery_index(live)
-    return changed
+        elif not os.path.isfile(os.path.join(live, "gemini-files.json")):
+            paths.write_json(os.path.join(live, "gemini-files.json"), [])
+    if not changed and os.path.isfile(os.path.join(live,"partial.json")):
+        try:
+            with open(os.path.join(live,"partial.json"),encoding="utf-8") as fh:
+                stamp=json.load(fh)
+            changed = paths.retry_stamp(stamp)!=stamp
+        except (ValueError,OSError,TypeError):
+            changed = True
+    return changed or ("--rebuild" in sys.argv and bool(paths.services_present()))

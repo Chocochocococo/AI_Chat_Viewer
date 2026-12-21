@@ -9,18 +9,18 @@
 
     python build-exe.py
 
-產出 dist/AI備份檢視器.exe，把它放進 ChatGPT 匯出檔的資料夾裡雙擊即可。
+產出 dist/Coco Reader.exe，把它放到 ChatGPT、Claude 或 Gemini 備份 ZIP 旁雙擊即可。
 前端檔案（html/js/css）會被塞進 exe 內部，轉出來的 data/ 則寫在 exe 旁邊的
 _viewer/ 資料夾，所以 exe 版和 .py 版可以共用同一份資料。
 """
 import os, sys, shutil, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAME = "AI備份檢視器"
+NAME = "Coco Reader"
 
 # 要打包進 exe 的前端檔案
 ASSETS = [os.path.join("..", "使用說明.html"), "index.html", "files.html", "knowledge.html", "export-template.html",
-          "marked.js", "visual.js", "components.js", "icons.js", "AI-Viewer.svg", "AI-Viewer.ico", "LICENSES.md", "core.js", "app.js", "style.css"]
+          "marked.js", "visual.js", "components.js", "icons.js", "Coco-Reader.svg", "Coco-Reader.ico", "LICENSES.md", "core.js", "app.js", "style.css"]
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -43,7 +43,7 @@ def main():
 
     cmd = [sys.executable, "-m", "PyInstaller",
            "--onefile", "--console", "--clean", "--noconfirm",
-           "--name", NAME, "--icon", os.path.join(HERE, "AI-Viewer.ico"),
+           "--name", NAME, "--icon", os.path.join(HERE, "Coco-Reader.ico"),
            "--distpath", os.path.join(HERE, "dist"),
            "--workpath", os.path.join(HERE, "build_tmp"),
            "--specpath", os.path.join(HERE, "build_tmp")]

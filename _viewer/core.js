@@ -276,9 +276,8 @@ function renderThread(conv, path, opts) {
       const box = el('div', 'msg asst');
       box.dataset.node = id;
       const who = el('div', 'who');
-      who.appendChild(el('span', null, n.m ? aName + ' · ' + n.m : aName));
+      who.appendChild(el('span', 'speaker-name', n.m ? aName + ' · ' + n.m : aName));
       if (n.t) who.appendChild(el('span', null, fmtTime(n.t)));
-      if(opts.svc==='gemini' && isUser && n.missingAnswer)who.appendChild(el('span','no-answer','備份未含文字回覆'));
     if (hasBranch) who.appendChild(brSwitch(i, sibs, id));
       box.appendChild(who);
       const body = el('div', 'body');
@@ -326,7 +325,7 @@ function renderThread(conv, path, opts) {
     const box = el('div', 'msg ' + (isUser ? 'user' : 'asst'));
     box.dataset.node = id;
     const who = el('div', 'who');
-    who.appendChild(el('span', null, isUser ? uName : (n.m ? aName + ' · ' + n.m : aName)));
+    who.appendChild(el('span', 'speaker-name', isUser ? uName : (n.m ? aName + ' · ' + n.m : aName)));
     if (n.t) who.appendChild(el('span', null, fmtTime(n.t)));
     if(opts.svc==='gemini' && isUser && n.missingAnswer)who.appendChild(el('span','no-answer','備份未含文字回覆'));
     if (hasBranch) who.appendChild(brSwitch(i, sibs, id));
@@ -334,7 +333,7 @@ function renderThread(conv, path, opts) {
 
     const body = el('div', 'body');
     if(isUser)body.innerHTML=md(n.x);
-    else if(n.visuals?.length && (n.recipient||n.k==='code') && !decodeVisual(n.x) && !/\ue200/.test(n.x||'')){
+    else if(n.visuals?.length && (n.recipient&&n.recipient!=='all'||n.hidden||n.r==='tool') && !decodeVisual(n.x) && !/\ue200/.test(n.x||'')){
       renderVisualText(body,{...n,x:''});
       if(n.x&&!n.hidden)body.append(sourcePanel(n.x,'工具原文'));
     }
@@ -507,7 +506,7 @@ function cleanClaude(conv){
 
 // Extract only readable content, following the current state of rendered cards.
 // Separate text styles and paragraphs are shared by copying and PNG typesetting.
-function articleBlocks(root,visuals=false){
+function articleBlocks(root,visuals=false,copySources=false){
   const blocks=[];
   let runs=[],kind='p',depth=0;
   function emit(){
@@ -525,7 +524,7 @@ function articleBlocks(root,visuals=false){
     if(prev&&prev.bold===bold&&prev.italic===italic)prev.s+=s;
     else runs.push({s,bold,italic});
   }
-  const ignore='.think,.tools,.att,.viz,.raw,.recap-inline,.ui-clip,.ui-writing>header,.ui-cite,.ui-async,.ui-fallback,.ui-unknown>details,.ui-query,.ui-icon,.ui-missing,.ui-marker,svg,canvas,iframe,script,style,input,select,textarea,summary,[hidden]';
+  const ignore='.code-preview,.think,.tools,.att,.viz,.raw,.recap-inline,.ui-clip,.ui-writing>header,.ui-cite,.ui-async,.ui-fallback,.ui-unknown>details,.ui-query,.ui-icon,.ui-missing,.ui-marker,svg,canvas,iframe,script,style,input,select,textarea,summary,[hidden]';
   function walk(e,bold=false,italic=false){
     if(e.nodeType===3){
       const text=e.nodeValue||'';
@@ -534,6 +533,10 @@ function articleBlocks(root,visuals=false){
       return;
     }
     if(e.nodeType!==1)return;
+    // 限複製明確標記的預覽原文。摺疊的未支援內容與長圖不走這條路。
+    if(copySources&&e.copySource&&e.matches('.viz')&&!e.hidden){
+      emit();blocks.push({kind:'pre',runs:[{s:e.copySource}],depth});return;
+    }
     if(visuals&&e!==root&&!e.hidden){
       if(e.matches('.tools')){
         for(const card of e.querySelectorAll('.viz:has(.plot),.ui-content'))walk(card);
@@ -589,7 +592,7 @@ function articleText(blocks){
   return blocks.map(b=>b.kind==='hr'?'——':b.kind==='table'?b.rows.map(r=>r.join('\t')).join('\n'):b.runs.map(r=>r.s).join('')).join('\n\n').trim();
 }
 async function copyAnswer(btn,body){
-  const text=articleText(articleBlocks(body));
+  const text=articleText(articleBlocks(body,false,true));
   let status='沒有可複製的文字';
   if(text){
     try{await navigator.clipboard.writeText(text);status='已複製'}

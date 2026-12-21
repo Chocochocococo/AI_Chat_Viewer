@@ -1,7 +1,8 @@
 <!doctype html><html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI 備份檢視器 v1.4.3</title><link rel="stylesheet" href="style.css?v=143">
+<title>Coco Reader v1.4.8</title><link rel="stylesheet" href="style.css?v=148">
 <link id="book-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2218%22%20fill%3D%22%23ffffff%22%2F%3E%3Cg%20fill%3D%22%23ffffff%22%20stroke%3D%22%23233442%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%3Cpath%20d%3D%22M22%2033H18Q16%2033%2016%2035V65Q16%2067%2018%2067H39Q44%2070.5%2049%2067H70Q72%2067%2072%2065V35Q72%2033%2069%2033H65%22%20fill%3D%22%23233442%22%2F%3E%0A%0A%3Cpath%20d%3D%22M44%2066Q36%2058%2023%2059Q22%2059%2022%2058V28Q22%2027%2023%2027Q35%2026.5%2044%2033.5Q52%2026.5%2064.5%2027Q65.5%2027%2065.5%2028V58Q65.5%2059%2064%2059Q53%2058%2044%2066ZM44%2033.5V66%22%2F%3E%0A%3Cpath%20d%3D%22M73.5%2052.5C85%2049%2084%2065%2072%2067L72.5%2064C79.5%2062%2081%2053%2073.5%2055.5Z%22%2F%3E%0A%3Cpath%20d%3D%22M52%2049.5C52%2056%2052%2067%2055%2071Q57%2073.4%2063%2073.4Q69%2073.4%2071%2071C74%2067%2074%2056%2074%2049.5Q74%2046%2063%2046Q52%2046%2052%2049.5Z%22%2F%3E%0A%3Cellipse%20cx%3D%2263%22%20cy%3D%2249.5%22%20rx%3D%2211%22%20ry%3D%223.5%22%2F%3E%0A%3Cpath%20d%3D%22M53.5%2051Q63%2047%2072.5%2051Q63%2055%2053.5%2051%22%20fill%3D%22%23233442%22%20stroke%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20fill%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20fill%3D%22none%22%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E"></head><body>
+<div id="settings-warning" role="alert" hidden>其他分頁已更新設定，本頁已暫停儲存。<button type="button" id="refresh-reader">重新整理</button></div>
 <div id="app">
 <aside id="sidebar">
 <div class="side-head">
@@ -15,10 +16,10 @@
 <path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
 <path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
 <path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
-</g></svg></b></button>AI 備份檢視器<button class="flat icon" id="side-hide" title="收合側欄（Ctrl+B）"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button></div>
+</g></svg></b></button>Coco Reader<button class="flat icon" id="side-hide" title="收合側欄（Ctrl+B）"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button></div>
 <div class="searchrow"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input id="q" type="search" placeholder="搜尋標題" autocomplete="off" aria-label="搜尋對話"><div class="segment"><button id="by-title" class="on">標題</button><button id="btn-full">全文</button></div></div>
 <div class="sources" id="sources"></div>
-<div class="filters"><label><input type="checkbox" id="f-branch"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>有分支</label><label title="只看星號對話。點對話標題旁的星星即可收藏。"><input type="checkbox" id="f-star" aria-label="只看星號對話"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>星號</label><select id="proj" aria-label="專案"></select><button id="proj-name" title="編輯專案或自訂 GPT 名稱" class="icon flat"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></div>
+<div class="filters"><label><input type="checkbox" id="f-branch"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>有分支</label><label title="只看星號對話。點對話標題旁的星星即可收藏。"><input type="checkbox" id="f-star" aria-label="只看星號對話"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>星號</label><select id="proj" aria-label="篩選專案、助手或收藏集"></select><button id="proj-name" title="管理分類與收藏集" aria-label="管理分類與收藏集" aria-haspopup="dialog" class="icon flat"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button></div>
 <a id="proj-save" href="#" hidden>另存專案名稱</a>
 <div class="sortbar"><span id="counts" aria-live="polite"></span><select id="sort" title="清單排序"><option value="ut">最近更新</option><option value="ct">建立時間</option><option value="n">訊息最多</option><option value="br">分支最多</option><option value="title">標題</option></select></div>
 </div>
@@ -45,8 +46,8 @@
 <path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
 </g></svg>
   </div>
-  <span class="version">v1.4.3</span><button id="home-prefs" class="flat" type="button">外觀設定</button></div>
-  <h1 id="home-title">AI 備份檢視器</h1>
+  <span class="version">v1.4.8</span><button id="home-prefs" class="flat" type="button">外觀設定</button></div>
+  <h1 id="home-title">Coco Reader</h1>
   <p class="lead">把 ChatGPT、Claude、Gemini 的官方備份檔，整理成<b>可以搜尋、收藏與匯出</b>的對話紀錄。所有備份都在你的電腦上處理。</p>
 
   <div class="home-actions">
@@ -56,15 +57,18 @@
   </div>
   
   <div class="stats" id="home-stats"></div>
+  <div id="import-warning" role="status" hidden></div>
 
   
   <ol class="steps3">
     <li><small>STEP 1</small><b>下載官方備份</b>依下方說明申請，下載各平台提供的 ZIP 檔。</li>
-    <li><small>STEP 2</small><b>放到程式旁邊</b>ZIP 放在「AI備份檢視器.exe」同一個資料夾，不用解壓縮。</li>
-    <li><small>STEP 3</small><b>重新啟動檢視器</b>在命令視窗按 Ctrl+C 後重開程式。整理完成後，從左欄選擇對話。</li>
+    <li><small>STEP 2</small><b>放到程式旁邊</b>ZIP 放在「Coco Reader.exe」同一個資料夾，不用解壓縮。</li>
+    <li><small>STEP 3</small><b>重新啟動 Coco Reader</b>在命令視窗按 Ctrl+C 後重開程式。整理完成後，從左欄選擇對話。</li>
   </ol>
 
   
+  <div class="home-organize"><b>想把不同平台的對話放在一起？</b>
+    <p>點對話標題旁的資料夾，勾選或建立「收藏集」。一段對話可以加入多個收藏集，原有的專案、GPTs 或 Gem 都會保留。左欄選「全部」平台就能一起讀。點分類旁的鉛筆可改名或刪除空收藏集。</p></div>
   <div class="section-head" id="how">
     <h2>取得備份的方式</h2>
     <nav class="jump"><a href="#gpt">ChatGPT</a><a href="#claude">Claude</a><a href="#gemini">Gemini</a></nav>
@@ -78,8 +82,9 @@
       <li><span class="path"><kbd>設定</kbd><span class="sep">›</span><kbd>資料控管</kbd><span class="sep">›</span><kbd>匯出資料</kbd></span>，再按「確認匯出」。</li>
       <li>收到 OpenAI 的通知後，按連結下載 ZIP。</li>
     </ol>
+    <p class="note"><b>整理同一主題的對話</b>　專案與自訂 GPT 可分別指定，僅供 ChatGPT 對話使用。跨平台請使用收藏集。</p>
     <p class="note"><b>下載連結只有 24 小時有效</b>，匯出最長可能需要 7 天。</p>
-    <p class="note"><b>找不到原本的專案或 GPTs 名稱？</b> 備份若只附識別碼，檢視器會先用「專案 1」「GPT 1」等編號顯示。從左欄「全部專案」選取項目，再按鉛筆圖示就能在本機命名。</p>
+    <p class="note"><b>找不到原本的專案或 GPTs 名稱？</b> 備份若只附識別碼，Coco Reader 會先用「專案 1」「GPT 1」等編號顯示。從左欄「全部分類」選取項目，再按鉛筆圖示就能在本機命名。</p>
     <p class="service-note"><a href="https://help.openai.com/zh-hant/articles/7260999-exporting-your-chatgpt-history-and-data" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
   </section>
 
@@ -91,6 +96,7 @@
       <li><span class="path"><kbd>設定</kbd><span class="sep">›</span><kbd>隱私</kbd><span class="sep">›</span><kbd>匯出資料</kbd></span>。</li>
       <li>收到 Anthropic 寄來的信後，按連結下載 ZIP。新版會分成好幾個 ZIP（<code>conversations-000</code>、<code>projects-000</code>…），全部放在一起即可。</li>
     </ol>
+    <p class="note"><b>有專案文件，對話卻沒分類？</b> 對話附有專案識別碼時，Coco Reader 會自動歸類。只有專案文件時，無法判斷哪些對話屬於該專案。點對話標題旁的資料夾，就能手動指定 Claude 專案。</p>
     <p class="note"><b>下載連結只有 24 小時有效</b>，收到信後請盡早下載。</p>
     <p class="service-note"><a href="https://support.claude.com/en/articles/9450526-export-your-claude-data" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
   </section>
@@ -102,10 +108,11 @@
       <li>前往 <a href="https://takeout.google.com/" target="_blank" rel="noreferrer">Google 匯出（Takeout）↗</a>，先按「取消全選」。</li>
       <li>往下找到並勾選 <kbd>我的活動</kbd>，點「包含所有活動資料」，取消全選後只勾選 <kbd>Gemini 系列應用程式</kbd>，按「確定」。</li>
       <li>如有「多種格式」，建議把活動紀錄改成 <kbd>JSON</kbd>，再按「下一步」建立匯出。</li>
-      <li>下載原始 ZIP，放到檢視器旁再重開程式。也可以放解壓後的 <code>Takeout</code> 資料夾，或單獨放 <code>我的活動.json</code>。</li>
+      <li>下載原始 ZIP，放到執行檔旁再重開程式。也可以放解壓後的 <code>Takeout</code> 資料夾，或單獨放 <code>我的活動.json</code>。</li>
     </ol>
     <p class="note"><b>支援 JSON，另試讀部分 HTML 格式。</b>依連結或編號整理對話，缺少識別資料的問答會逐筆顯示。若要查看圖片和文件，建議保留 ZIP。單獨放 JSON 只顯示文字。</p>
-    <p class="note"><b>為什麼標題像一段提問？</b> 活動紀錄若沒有原始標題，檢視器會取第一則提問的開頭代替。點對話標題旁的鉛筆就能改名。長標題會縮小字級，滑鼠停在標題上可查看完整的代用標題。</p>
+    <p class="note"><b>想按 Gem 整理對話？</b> 目前無法從活動紀錄可靠辨識使用的 Gem。點對話標題旁的資料夾，選「新增本機 Gem」再輸入名稱。之後可在左欄「全部分類」找到它。</p>
+    <p class="note"><b>為什麼標題像一段提問？</b> 活動紀錄若沒有原始標題，Coco Reader 會取第一則提問的開頭代替。點對話標題旁的鉛筆就能改名。長標題會縮小字級，滑鼠停在標題上可查看完整的代用標題。</p>
     <p class="service-note"><a href="https://support.google.com/gemini/answer/16920332?hl=zh-Hant" target="_blank" rel="noreferrer">查看官方說明 ↗</a></p>
   </section>
 
@@ -125,13 +132,13 @@
 <path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
 <path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="var(--paper)" stroke-width="3.5" fill="none"/>
 <path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
-</g></svg></b><h1>AI 備份檢視器</h1><p id="intro">正在讀取對話…</p></div>
+</g></svg></b><h1>Coco Reader</h1><p id="intro">正在讀取對話…</p></div>
 <div id="conv" hidden>
 <header id="chead">
 <div class="headwrap">
 <div class="heading"><div class="titleline"><h2 id="ctitle"></h2>
 <button class="flat" id="rename-title" type="button" title="編輯對話標題" aria-label="編輯對話標題" aria-haspopup="dialog">
-<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m15 5 2-2a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L7 21l-5 1 1-5L15 5Zm0 0 4 4"/></svg></button><button class="flat" id="favorite" type="button" title="加入星號" aria-label="加入星號"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-width="1.75"><path d="m12 2 3.1 6.35 7.05 1.02-5.1 4.94 1.2 7L12 18l-6.25 3.31 1.2-7-5.1-4.94L8.9 8.35Z"/></svg></button></div><div id="cmeta" class="cmeta"></div></div>
+<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m15 5 2-2a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L7 21l-5 1 1-5L15 5Zm0 0 4 4"/></svg></button><button class="flat" id="classify" type="button" title="管理歸屬與收藏集" aria-label="管理歸屬與收藏集" aria-haspopup="dialog"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg></button><button class="flat" id="favorite" type="button" title="加入星號" aria-label="加入星號"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" fill="none" stroke-linejoin="round" stroke-width="1.75"><path d="m12 2 3.1 6.35 7.05 1.02-5.1 4.94 1.2 7L12 18l-6.25 3.31 1.2-7-5.1-4.94L8.9 8.35Z"/></svg></button></div><div id="cmeta" class="cmeta"></div></div>
 <div class="actions">
 <button id="btn-tree" title="分支圖"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg><span>分支圖</span></button>
 <details id="exports"><summary class="primary" aria-label="匯出對話" title="匯出對話"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><span>匯出</span><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -163,6 +170,48 @@
       <button type="button" id="title-reset" class="flat">還原原標題</button>
       <button type="button" id="title-cancel">取消</button>
       <button type="submit" id="title-save" class="primary">儲存</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="group-dialog" aria-labelledby="group-heading" aria-describedby="group-summary group-confirm">
+  <form id="group-form">
+    <strong id="group-heading">管理分類</strong>
+    <div id="group-pick-row">
+      <label for="group-picker">選擇分類</label>
+      <select id="group-picker"></select>
+    </div>
+    <div id="group-summary"></div>
+    <div id="group-edit">
+      <label for="group-name">名稱</label>
+      <input type="text" id="group-name" maxlength="40" autocomplete="off">
+      <div id="group-hint"></div>
+    </div>
+    <div id="group-confirm" hidden></div>
+    <div id="group-error" role="alert"></div>
+    <div class="title-actions">
+      <button id="group-other" type="button" class="flat">刪除收藏集</button>
+      <button id="group-cancel" type="button">取消</button>
+      <button id="group-apply" type="submit" class="primary">儲存名稱</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="cat-dialog" aria-labelledby="cat-heading">
+  <form id="cat-form">
+    <div class="cat-row"><strong id="cat-heading">歸類這段對話</strong><span id="cat-service"></span></div>
+    <div id="cat-slots"></div>
+    <div class="cat-row cat-source"><div>備份歸屬　<span id="cat-original"></span></div><button id="cat-reset" class="flat" type="button">還原歸屬</button></div>
+    <section class="cat-collections" aria-labelledby="cat-heading2">
+      <div class="cat-row"><strong id="cat-heading2">收藏集</strong><span>跨平台 · 可複選</span></div>
+      <input id="cat-search" type="search" autocomplete="off" placeholder="搜尋收藏集" aria-label="搜尋收藏集" hidden>
+      <div id="cat-list"></div>
+      <div id="cat-empty" hidden></div>
+      <input type="text" id="cat-new" maxlength="40" autocomplete="off" placeholder="＋ 新增收藏集，輸入名稱後儲存" aria-label="新收藏集名稱">
+      <div id="cat-help">取消勾選只會移出這段對話。改名和刪除會套用到所有平台。只在本機儲存。</div>
+    </section>
+    <div id="cat-error" role="alert"></div>
+    <div class="title-actions">
+      <button type="button" id="cat-cancel">取消</button>
+      <button type="submit" id="cat-save" class="primary">儲存</button>
     </div>
   </form>
 </dialog>
@@ -204,7 +253,7 @@
   <div class="png-footer"><div id="png-status" role="status"></div><button class="primary" id="png-save">下載 PNG</button></div>
 </dialog>
 
-<dialog id="prefs"><div class="dhead"><strong>閱讀設定</strong><small>v1.4.3</small><a class="guide-link" href="guide.html" target="_blank" rel="noopener noreferrer" title="在新分頁開啟使用說明"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg>使用說明</a><button class="flat icon" id="done" title="完成"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+<dialog id="prefs"><div class="dhead"><strong>閱讀設定</strong><small>v1.4.8</small><a class="guide-link" href="guide.html" target="_blank" rel="noopener noreferrer" title="在新分頁開啟使用說明"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15"/></svg>使用說明</a><button class="flat icon" id="done" title="完成"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
 <h3>外觀</h3><div class="segment" id="themes"><button data-theme="auto"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>跟隨系統</button><button data-theme="light"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>淺色</button><button data-theme="dark"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>深色</button></div>
 <h3>內文字級 <output id="size"></output></h3>
 <div class="sizes"><button id="minus" title="縮小文字">A−</button><input type="range" min="12" max="30" id="font" aria-label="內文字級"><button id="plus" title="放大文字">A＋</button><button id="reset">重設</button></div>
@@ -217,4 +266,4 @@
 <div class="space-row"><strong>本機儲存空間</strong><button id="space-check" type="button">查看用量</button></div>
 <div id="space-info" role="status" hidden></div>
 <div id="save-note" role="status"></div></dialog>
-<script src="marked.js?v=143"></script><script src="visual.js?v=143"></script><script src="components.js?v=143"></script><script src="core.js?v=143"></script><script src="app.js?v=143"></script></body></html>
+<script src="marked.js?v=148"></script><script src="visual.js?v=148"></script><script src="components.js?v=148"></script><script src="core.js?v=148"></script><script src="app.js?v=148"></script></body></html>

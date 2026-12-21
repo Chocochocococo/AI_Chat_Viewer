@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """依資料夾裡有什麼備份，決定要跑哪個轉檔程式。
 
-只有一家 → 直接轉進 data/。
+單一來源也先在暫存區驗證，成功後才替換 data/。
 多個來源 → 各自轉進暫存區，再合併成同一份 data/：
   conv/<id>.json   Gemini 使用帶服務前綴的識別碼
   ft/ft-###.json   重新編號串在一起
   index.json       各來源的清單接起來，每筆帶 svc 標記來源
 """
-import json, os, shutil, sys, tempfile
+import json, os, shutil, sys, tempfile, time
 
 import paths
 
@@ -85,72 +85,183 @@ def merge(stages, out):
     with open(os.path.join(out, "claude-items.json"), "w", encoding="utf-8") as fh:
         json.dump(made, fh, ensure_ascii=False)
 
-    for stage in stages:
-        shutil.rmtree(stage, ignore_errors=True)
     return len(convs), ft_n
 
 
+LABEL = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini"}
+
+
+def _validate(stage, svc):
+    idx = _read(stage, "index.json", {})
+    rows = idx.get("convs", [])
+    if not rows and not (svc == "claude" and idx.get("library_only")):
+        raise ValueError("沒有可讀取的對話或檔案")
+    ids = set()
+    for row in rows:
+        key = row["id"]
+        if not paths.safe_id(key) or not os.path.isfile(os.path.join(stage, "conv", key+".json")):
+            raise ValueError("對話資料不完整")
+        if key.casefold() in ids:
+            raise ValueError("來源含重複對話 ID")
+        ids.add(key.casefold())
+    for i in range(idx.get("ft_shards", 0)):
+        if not os.path.isfile(os.path.join(stage, "ft", "ft-%03d.json" % i)):
+            raise ValueError("全文索引不完整")
+    return ids
+
+
+def _retain(live, stage, svc):
+    """Salvage just one service from the last committed index, including its search shards."""
+    old = _read(live, "index.json", {})
+    rows = [r for r in old.get("convs", []) if r.get("svc", old.get("service")) == svc]
+    ids = {r["id"] for r in rows}
+    for name in ("conv", "ft"):
+        os.makedirs(os.path.join(stage, name))
+    for cid in ids:
+        if not paths.safe_id(cid):
+            raise ValueError("舊對話識別碼無效")
+        rel = os.path.join("conv", cid + ".json")
+        shutil.copy2(os.path.join(live, rel), os.path.join(stage, rel))
+    count = 0
+    for i in range(old.get("ft_shards", 0) if ids else 0):
+        shard = _read(live, "ft/ft-%03d.json" % i, None)
+        part = {k:v for k,v in shard.items() if k in ids}
+        if part:
+            paths.write_json(os.path.join(stage,"ft","ft-%03d.json" % count), part)
+            count += 1
+    groups = [g for g in _read(live,"groups.json",[]) if g.get("svc","chatgpt")==svc]
+    paths.write_json(os.path.join(stage,"groups.json"),groups)
+    has_docs = False
+    for filename in {"chatgpt":["files.json"],"claude":["knowledge.json","claude-items.json"],
+                     "gemini":["gemini-files.json"]}[svc]:
+        data = _read(live, filename, [])
+        if svc == "claude" and data:
+            has_docs = True
+        paths.write_json(os.path.join(stage,filename),data)
+    if has_docs and os.path.isdir(os.path.join(live,"kdoc")):
+        shutil.copytree(os.path.join(live,"kdoc"), os.path.join(stage,"kdoc"))
+    paths.write_json(os.path.join(stage,"index.json"),
+                     dict(convs=rows, service=svc, ft_shards=count, library_only=not rows and has_docs))
+
+
 def _build(svcs, scratch, out):
-    import build
-    import claude_build, gemini_build
-    stages = []
-    for svc, mod in (("chatgpt", build), ("claude", claude_build), ("gemini", gemini_build)):
+    import build, claude_build, gemini_build
+    stages, failed, seen = {}, {}, set()
+    live = paths.data_dir(False)
+    for svc, mod in (("chatgpt",build), ("claude",claude_build), ("gemini",gemini_build)):
         if svc not in svcs:
             continue
-        stage = out if len(svcs) == 1 else os.path.join(scratch, svc)
+        stage = os.path.join(scratch,svc)
         os.makedirs(stage)
-        print("── %s ──" % (dict(claude="Claude", chatgpt="ChatGPT", gemini="Gemini")[svc]))
-        if _run(mod, stage):
-            raise ValueError("轉檔未完成：" + svc)
-        idx = _read(stage, "index.json", None)
-        if not idx or not (idx.get("convs") or (svc == "claude" and idx.get("library_only"))):
-            raise ValueError("沒有可讀取的對話：" + svc)
-        del idx
-        stages.append(stage)
-    if len(stages) > 1:
-        n, ft = merge(stages, out)
-        print("合併完成：共 %d 個對話，全文分片 %d 個" % (n, ft))
+        print("── %s ──" % LABEL[svc])
+        try:
+            if _run(mod,stage):
+                raise ValueError("沒有可讀取的資料或轉檔失敗")
+            ids = _validate(stage,svc)
+            if ids & seen:
+                raise ValueError("對話 ID 與其他來源衝突")
+            if svc=="gemini":
+                gemini_build.gallery_index(stage)
+            seen.update(ids)
+            stages[svc]=stage
+        except (Exception,SystemExit) as exc:
+            print("警告：%s 略過本次更新（%s）" % (LABEL[svc],exc))
+            failed[svc]=False
+    if not stages:
+        raise ValueError("所有來源都未能建立索引，保留原資料")
+    # Prefer a previous working copy to dropping existing chats on a partial rebuild.
+    for svc in failed:
+        if not os.path.isfile(os.path.join(live,"index.json")):
+            break
+        stage=os.path.join(scratch,svc+"-cached")
+        try:
+            _retain(live,stage,svc)
+            ids=_validate(stage,svc)
+            if ids & seen:
+                raise ValueError("舊對話識別碼衝突")
+            seen.update(ids)
+            stages[svc]=stage
+            failed[svc]=True
+            print("  %s 沿用上次索引。" % LABEL[svc])
+        except Exception as exc:
+            print("  %s 無可沿用的完整索引（%s）。" % (LABEL[svc],exc))
+    if len(stages)==1:
+        os.rename(next(iter(stages.values())),out)
+    else:
+        n,ft=merge(list(stages.values()),out)
+        print("合併完成：共 %d 個對話，全文分片 %d 個" % (n,ft))
+        if "gemini" in stages:
+            shutil.copyfile(os.path.join(stages["gemini"],"gemini-files.json"),
+                            os.path.join(out,"gemini-files.json"))
+    if failed:
+        idx=_read(out,"index.json",{})
+        idx["skipped"]=failed
+        idx["imports"]=sorted(paths.current_imports())
+        if failed.get("chatgpt"):
+            idx["latest"]=_read(live,"index.json",{}).get("latest","")
+        paths.write_json(os.path.join(out,"index.json"),idx)
+        paths.write_json(os.path.join(out,"partial.json"),paths.retry_stamp(failed))
+    for svc,marker,content in (("claude","claude-v144",b"1"),("gemini","gemini-v2",b"2")):
+        if svc in svcs:
+            with open(os.path.join(out,marker),"wb") as f:
+                f.write(content)
+    for name in ("gemini-files.json","claude-items.json"):
+        target=os.path.join(out,name)
+        if not os.path.isfile(target):
+            paths.write_json(target,[])
+
+
+def _cleanup(path):
+    if os.path.islink(path) or getattr(os.path,"isjunction",lambda x:False)(path):
+        return
+    for delay in (0,0.1,0.3):
+        if delay:
+            time.sleep(delay)
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            pass
+    print("舊索引暫時無法清除，不影響本次更新：" + path)
 
 
 def main():
-    # 同一磁碟內更名。任一來源失敗時，保留先前整份索引和匯入批次清單。
-    svcs = paths.services_present()
+    svcs=paths.services_present()
     if not svcs:
         print("找不到任何對話資料")
         return 1
-    live = paths.data_dir(False)
+    live=paths.data_dir(False)
+    scratch=tempfile.mkdtemp(prefix=".rebuild-",dir=paths.work_dir())
     try:
-        batches = paths.current_imports()
-        with tempfile.TemporaryDirectory(prefix=".rebuild-", dir=paths.work_dir()) as scratch:
-            new = os.path.join(scratch, "new")
-            _build(svcs, scratch, new)
-            if "gemini" in svcs:
-                import gemini_build
-                gemini_build.gallery_index(new)
-                with open(os.path.join(new,"gemini-v2"),"wb") as f:
-                    f.write(b"2")
-            if batches != paths.current_imports():
-                raise ValueError("匯入批次已變動，請關閉其他檢視器並重新啟動")
-            old = live + ".previous"
-            if os.path.lexists(old):
-                raise ValueError("上次的索引仍在 " + old + "，請先備份並移走該資料夾")
-            had_old = os.path.isdir(live)
+        batches=paths.current_imports()
+        new=os.path.join(scratch,"new")
+        _build(svcs,scratch,new)
+        if batches!=paths.current_imports():
+            raise ValueError("匯入批次已變動，請關閉其他檢視器並重新啟動")
+        prev=live+".previous"
+        # Never overwrite a leftover backup, even if Windows currently locks it.
+        old=prev if not os.path.lexists(prev) else prev+"-"+str(time.time_ns())
+        had_old=os.path.isdir(live)
+        if had_old:
+            os.rename(live,old)
+        try:
+            os.rename(new,live)
+        except BaseException:
             if had_old:
-                os.rename(live, old)
-            try:
-                os.rename(new, live)
-            except BaseException:
-                if had_old:
-                    os.rename(old, live)
-                raise
-            if had_old:
-                shutil.rmtree(old, ignore_errors=True)
-        print("已更新索引：" + live)
+                os.rename(old,live)
+            raise
+        if had_old:
+            _cleanup(old)
+        print("已更新索引："+live)
         return 0
     except Exception as e:
-        print("索引更新失敗：%s" % e)
+        print("索引更新失敗：%s"%e)
         return 1
+    finally:
+        _cleanup(scratch)
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     sys.exit(main())

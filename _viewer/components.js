@@ -11,7 +11,7 @@ const richMessage = (() => {
     if(typeof document==='undefined')return Promise.resolve(icons={});
     return iconLoad=new Promise(done=>{
       const s=document.createElement('script');
-      s.src='icons.js?v=143';
+      s.src='icons.js?v=148';
       s.onload=()=>{icons=globalThis.richIcons||{};
         for(const svg of document.querySelectorAll('svg.ui-icon[data-icon]')){svg.innerHTML=dict(icons,svg.dataset.icon,icons.circle||'');svg.removeAttribute('data-icon')}
         done(icons)};

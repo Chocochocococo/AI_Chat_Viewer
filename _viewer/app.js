@@ -1,4 +1,4 @@
-/* ChatGPT 備份檢視器 —— 純前端，無外部相依。共用邏輯在 core.js */
+/* Coco Reader —— 純前端，無外部相依。共用邏輯在 core.js */
 'use strict';
 
 const $ = s => document.querySelector(s);
@@ -49,19 +49,32 @@ async function initSettings() {
 }
 
 let pending = Promise.resolve();
-function saveSettings() {
-  pending = pending.then(writeSettings);
+let staleSettings=false;
+function saveSettings(changes) {
+  pending = pending.then(()=>writeSettings(changes));
   return pending;
 }
-async function writeSettings() {
+function saveProblem(){
+  return staleSettings?'其他分頁已更新設定。請重新整理後再試。':'儲存失敗，請確認程式仍在執行且資料夾可寫入。';
+}
+async function writeSettings(changes) {
+  if(staleSettings)return false;
   try {
-    const body = JSON.stringify(state.settings);
+    // Snapshot at the head of the queue so previous writes are included.
+    const revision=state.settings._revision??0;
+    const body=JSON.stringify({...state.settings,...changes,_revision:revision});
     const r = await fetch(SET_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body, keepalive: new Blob([body]).size <= 60000,
     });
-    return r.ok;
+    if(r.status===409){
+      staleSettings=true;
+      $('#settings-warning').hidden=false;
+    }
+    if(!r.ok)return false;
+    Object.assign(state.settings,changes,{_revision:revision+1});
+    return true;
   } catch (e) { return false; }
 }
 
@@ -82,7 +95,7 @@ function activeNames() {
 /* ===================== 專案 =====================
    匯出檔只有專案 id（conversation_template_id 的 g-p-… 前綴），沒有名稱。
    自己取的名字存成 _viewer/project-names.json（由 serve.py 寫檔），
-   key 是專案 id —— 那個 id 是專案本身的識別碼，重新匯出備份還是同一組，
+   鍵由平台、類型與專案 ID 組成。也能讀取舊的純 ID 鍵，
    所以名稱可以一直沿用下去。
    localStorage 只是伺服器寫檔失敗時的備援。*/
 const NAMES_KEY = 'chatgpt-viewer.groupNames';
@@ -93,9 +106,6 @@ function lsNames() {
   try { return JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); }
   catch (e) { return {}; }
 }
-function loadNames() {
-  return state.names;
-}
 async function initNames() {
   let fromFile = {};
   try {
@@ -103,73 +113,435 @@ async function initNames() {
     if (r.ok) fromFile = await r.json();
   } catch (e) { /* 檔案還不存在很正常 */ }
   // 檔案優先，localStorage 補上檔案裡沒有的（例如舊版留下來的）
-  state.names = Object.assign({}, lsNames(), fromFile);
+  state.fileNames=fromFile;
+  state.names = {...lsNames(),...fromFile};
 }
 async function saveNames(m) {
-  state.names = m;
-  try { localStorage.setItem(NAMES_KEY, JSON.stringify(m)); } catch (e) { }
+  state.namesConflict=false;
   try {
     const r = await fetch(NAMES_API, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(m),
+      body: JSON.stringify({previous:state.fileNames,names:m}),
     });
+    if(r.status===409){state.namesConflict=true;state.pendingNames=null;return false}
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    state.names=state.fileNames=m;
+    state.pendingNames=null;
+    try{localStorage.setItem(NAMES_KEY, JSON.stringify(m))}catch{}
     return true;
   } catch (e) {
-    return false;   // 寫檔失敗就只留 localStorage，並提示可以手動下載
+    state.pendingNames=m;  // 寫檔失敗，保留供手動下載，不變更現有介面。
+    return false;
   }
 }
-function groupLabel(g) {
-  const custom = state.names[g.id] || g.name;
-  const base = custom || (g.kind === 'project' ? '專案 ' + g.no : 'GPT ' + g.no);
-  return `${base}（${g.n}）`;
+/* 分類由平台、類型與識別碼決定。顯示名稱可重複，只有收藏集可跨平台。 */
+const slotsByService={chatgpt:['project','assistant'],claude:['project'],gemini:['assistant']};
+const catKey=c=>convSource(c)+'/'+c.id;
+const categoryTitle=(svc,kind)=>kind==='collection'?'收藏集':kind==='project'?'專案':svc==='gemini'?'Gem':'自訂 GPT';
+const nativeId=g=>(g.svc||'chatgpt')+'/'+(g.kind==='project'?'project':'assistant')+'/'+g.id;
+function catInfo(id){return state.categoryIndex.get(id)}
+function displayName(t){
+  if(!t.g)return t.name;
+  const names=state.names,raw=t.g.id;
+  return (Object.hasOwn(names,t.id)?names[t.id]:Object.hasOwn(names,raw)?names[raw]:'')||
+    t.g.name||categoryTitle(t.svc,t.kind)+' '+t.g.no;
+}
+function catName(id){
+  const t=catInfo(id);
+  return t?displayName(t)+(t.svc?' · '+svcName(t.svc):''):'';
+}
+function legacyOrganizer(native){
+  const items=[],links={},legacy=new Map(),byRaw=new Map(),names=new Set();
+  for(const t of native.values()){
+    if(!byRaw.has(t.g.id))byRaw.set(t.g.id,[]);
+    byRaw.get(t.g.id).push(t);
+  }
+  function collection(key,name){
+    if(!legacy.has(key)){
+      const id='collection/'+key;
+      let title=name;
+      for(let i=2;names.has(title);i++)title=name+' '+i;
+      items.push({id,svc:'',kind:'collection',name:title});
+      legacy.set(key,id);names.add(title);
+    }
+    return legacy.get(key);
+  }
+  for(const t of Array.isArray(state.settings.catList)?state.settings.catList:[]){
+    if(t&&typeof t.id==='string'&&t.id&&typeof t.name==='string'&&t.name.trim())
+      collection('v145/'+t.id,t.name.trim());
+  }
+  for(const [key,id] of Object.entries(state.settings.cats||{})){
+    const svc=key.split('/')[0];
+    if(!Object.hasOwn(slotsByService,svc)||typeof id!=='string'||!id)continue;
+    if(id==='__none__'){
+      links[key]=Object.fromEntries(slotsByService[svc].map(k=>[k,'']));
+      continue;
+    }
+    const own=legacy.get('v145/'+id);
+    if(own){links[key]={saved:[own]};continue}
+    const matches=byRaw.get(id)||[],same=matches.find(t=>t.svc===svc);
+    if(same){links[key]={[same.kind]:same.id};continue}
+    // 當年跨平台指派或已不在備份裡的分類改為獨立收藏集，保留原本整理過的對話。
+    const src=matches[0];
+    const title=src?displayName(src)+'（'+svcName(src.svc)+'）':state.names[id]||id;
+    links[key]={saved:[collection('old/'+(src?src.id:id),'舊分類 · '+title)]};
+  }
+  return {items,links};
+}
+function indexCategories(){
+  const map=new Map();
+  for(const g of state.groups){
+    if(!g?.id||!['project','gpt','gem'].includes(g.kind))continue;
+    const svc=g.svc||'chatgpt',kind=g.kind==='project'?'project':'assistant',id=nativeId(g);
+    if(!Object.hasOwn(slotsByService,svc)||!slotsByService[svc].includes(kind))continue;
+    map.set(id,{id,kind,svc,g});
+  }
+  let org=state.settings.organizer;
+  if(!org||!Array.isArray(org.items)||!org.links||typeof org.links!=='object'||Array.isArray(org.links))
+    org=state.settings.organizer=legacyOrganizer(map);
+  for(const t of org.items){
+    if(!t||typeof t.id!=='string'||typeof t.name!=='string'||!t.name.trim()||map.has(t.id))continue;
+    if(t.kind==='collection'?t.svc!==''||!t.id.startsWith('collection/'):
+      !Object.hasOwn(slotsByService,t.svc)||!slotsByService[t.svc].includes(t.kind)||
+      !t.id.startsWith(t.svc+'/'+t.kind+'/local/'))continue;
+    map.set(t.id,{id:t.id,svc:t.svc,kind:t.kind,name:t.name});
+  }
+  for(const t of map.values())t.icon=t.kind==='project'?'📁':t.kind==='collection'?'🔖':t.svc==='gemini'?'💎':'🤖';
+  state.categoryIndex=map;
+  countCategories();
+}
+function nativeSlot(c,kind){
+  const id=kind==='project'?c.pj:c.gz;
+  if(!id)return '';
+  const key=convSource(c)+'/'+kind+'/'+id;
+  return catInfo(key)?.g?key:'';
+}
+function validSlot(id,svc,kind){
+  const t=catInfo(id);
+  return !!t&&t.svc===svc&&t.kind===kind;
+}
+function groupsOf(c){
+  const svc=convSource(c),link=state.settings.organizer.links[catKey(c)],ids=[];
+  for(const kind of slotsByService[svc]||[]){
+    const val=link?.[kind];
+    if(val==='')continue;
+    const id=validSlot(val,svc,kind)?val:nativeSlot(c,kind);
+    if(id)ids.push(id);
+  }
+  if(Array.isArray(link?.saved))for(const id of new Set(link.saved))
+    if(catInfo(id)?.kind==='collection')ids.push(id);
+  return ids;
+}
+// 建立分類索引時一併計數。平台篩選只切換計數表，管理視窗永遠使用跨平台總數。
+function countCategories(){
+  const counts=new Map();
+  for(const key of ['',...Object.keys(slotsByService)])counts.set(key,new Map());
+  state.membership=new Map();
+  for(const c of state.index){
+    const ids=groupsOf(c);
+    state.membership.set(c,ids);
+    const service=counts.get(convSource(c)),all=counts.get('');
+    for(const id of ids.length?ids:['__none__']){
+      all.set(id,(all.get(id)||0)+1);
+      if(service)service.set(id,(service.get(id)||0)+1);
+    }
+  }
+  state.categoryCounts=counts;
+}
+function catOption(parent,value,label){
+  const o=el('option','',label);o.value=value;parent.append(o);
+}
+function appendGroups(sel,source,count){
+  for(const [kind,label] of [['collection','收藏集 · 跨平台'],['project','專案'],['assistant','自訂 GPT / Gem']]){
+    const group=el('optgroup');
+    group.label=kind==='assistant'&&source?categoryTitle(source,kind):label;
+    for(const t of state.categoryIndex.values()){
+      if(t.kind!==kind||t.svc&&source&&source!==t.svc)continue;
+      catOption(group,t.id,t.icon+' '+catName(t.id)+'（'+(count.get(t.id)||0)+'）');
+    }
+    if(group.children.length)sel.append(group);
+  }
+}
+function fillProjects(){
+  const sel=$('#proj'),cur=sel.value,t=catInfo(cur);
+  const count=state.groupCount=state.categoryCounts.get(state.source)||state.categoryCounts.get('');
+  sel.textContent='';
+  catOption(sel,'','全部分類');
+  catOption(sel,'__none__','未分類（'+(count.get('__none__')||0)+'）');
+  appendGroups(sel,state.source,count);
+  sel.value=cur==='__none__'||t&&(!state.source||!t.svc||state.source===t.svc)?cur:'';
+  $('#proj-name').disabled=changingCats||!state.categoryIndex.size;
+}
+let changingCats=false;
+async function saveCategories(organizer,renamed=null){
+  if(changingCats)return false;
+  changingCats=true;
+  $('#classify').disabled=$('#proj-name').disabled=true;
+  try{
+    if(!await saveSettings({organizer}))return false;
+    const filter=$('#proj').value;
+    if(renamed)catInfo(renamed.id).name=renamed.name;
+    else indexCategories();
+    fillProjects();
+    // 純改名或未套用分類篩選時，清單項目不變，保留捲動位置與已載入的批次。
+    if(filter&&!renamed)applyFilters(true);
+    if(state.conv)renderConversationHeader();
+    return true;
+  }finally{
+    changingCats=false;
+    $('#classify').disabled=false;
+    $('#proj-name').disabled=!state.categoryIndex.size;
+  }
+}
+function removeLocalGroup(org,t){
+  const links={...org.links};
+  for(const [key,row] of Object.entries(links)){
+    const collection=t.kind==='collection';
+    if(collection?(!Array.isArray(row?.saved)||!row.saved.includes(t.id)):row?.[t.kind]!==t.id)continue;
+    const next={...row};
+    if(collection){
+      next.saved=next.saved.filter(id=>id!==t.id);
+      if(!next.saved.length)delete next.saved;
+    }else delete next[t.kind];
+    if(Object.keys(next).length)links[key]=next;else delete links[key];
+  }
+  return {...org,items:org.items.filter(x=>x?.id!==t.id),links};
+}
+function nameToken(name){return name.trim().normalize('NFC')}
+function sameCategory(t,kind,svc,name){
+  return t.kind===kind&&t.svc===svc&&nameToken(displayName(t))===nameToken(name);
+}
+async function changeGroup(t,name){
+  if(t.g){
+    const names={...state.names};
+    if(name)names[t.id]=name;
+    else{
+      for(const other of state.categoryIndex.values())
+        if(other.g?.id===t.g.id&&other.id!==t.id&&names[t.g.id])names[other.id]??=names[t.g.id];
+      delete names[t.id];delete names[t.g.id];
+    }
+    const ok=await saveNames(names);
+    $('#proj-save').hidden=!state.pendingNames;
+    if(ok){fillProjects();if(state.conv)renderConversationHeader()}
+    return ok;
+  }
+  const org=state.settings.organizer;
+  if(!name)return saveCategories(removeLocalGroup(org,t));
+  const items=org.items.map(x=>x?.id===t.id?{...x,name}:x);
+  return saveCategories({...org,items},{id:t.id,name});
+}
+function renameGroup(){
+  if(!changingCats&&state.categoryIndex.size)openGroupEditor($('#proj').value);
+}
+// 從側欄可直接管理空分類。從對話內開啟時只編輯指定的收藏集。
+function openGroupEditor(id,remove=false,after=null){
+  const dlg=$('#group-dialog'),picker=$('#group-picker'),name=$('#group-name');
+  const error=$('#group-error'),apply=$('#group-apply'),other=$('#group-other'),cancel=$('#group-cancel');
+  const total=state.categoryCounts.get('');
+  let t,busy=false,confirming=false;
+  picker.textContent='';
+  $('#group-pick-row').hidden=!!after;
+  if(!after){
+    appendGroups(picker,'',total);
+    if(catInfo(id))picker.value=id;
+    else picker.value=picker.querySelector('option')?.value||'';
+  }
+  function show(item,destructive){
+    t=item;confirming=destructive;
+    const kind=categoryTitle(t.svc,t.kind);
+    const count=total.get(t.id)||0;
+    const op=t.g?'還原名稱':'刪除'+kind;
+    const label=displayName(t);
+    $('#group-heading').textContent=confirming?(t.g?'還原'+kind+'名稱？':'刪除'+kind+'？'):after?'修改收藏集名稱':'管理分類';
+    $('#group-summary').textContent=(t.svc?svcName(t.svc)+' · '+kind:'跨平台收藏集')+'　共 '+count+' 段對話';
+    $('#group-edit').hidden=confirming;
+    $('#group-confirm').hidden=!confirming;
+    $('#group-confirm').textContent=confirming?(t.g?'「'+label+'」將恢復成備份提供的名稱或預設編號。':
+      '將刪除「'+label+'」'+(count?'，並解除所有對話與它的關聯。':'。')+
+      (t.kind==='collection'?'對話、星號和其他分類都會保留。':'相關對話會恢復備份歸屬，收藏集會保留。')):'';
+    picker.disabled=confirming;
+    name.disabled=confirming;name.value=label;
+    other.hidden=confirming;other.textContent=op;
+    other.className=t.g?'flat':'flat danger-text';
+    apply.textContent=confirming?(t.g?'確認還原':'確認刪除'):'儲存名稱';
+    apply.className=confirming&&!t.g?'primary danger-fill':'primary';
+    $('#group-hint').textContent=t.g?'只更改本機顯示名稱，原始備份會保留。':
+      after?'改名會立即套用到所有對話。勾選變更請回上一層儲存。':'改名會套用到所有使用這個分類的對話。';
+    error.textContent='';
+  }
+  const item=catInfo(after?id:picker.value);
+  if(!item||changingCats)return;
+  show(item,remove);
+  picker.onchange=()=>{if(!busy&&!confirming&&catInfo(picker.value))show(catInfo(picker.value),false)};
+  other.onclick=()=>{if(!busy){show(t,true);cancel.focus()}};
+  cancel.onclick=()=>{if(!busy)dlg.close()};
+  dlg.oncancel=e=>{if(busy)e.preventDefault()};
+  name.oninput=()=>error.textContent='';
+  $('#group-form').onsubmit=async e=>{
+    e.preventDefault();if(busy||changingCats)return;
+    const value=confirming?'':nameToken(name.value);
+    if(!confirming){
+      if(value===displayName(t)){dlg.close();return}
+      if(!value||value.length>40){
+        error.textContent='請輸入 1 至 40 字的名稱。';name.focus();return;
+      }
+      for(const x of state.categoryIndex.values()){
+        if(x.id!==t.id&&sameCategory(x,t.kind,t.svc,value)){
+          error.textContent='已有同名的'+categoryTitle(t.svc,t.kind)+'，請換個名稱。';name.focus();return;
+        }
+      }
+    }
+    const controls=[name,picker,other,cancel,apply];
+    busy=true;controls.forEach(x=>x.disabled=true);
+    let ok=false;
+    try{ok=await changeGroup(t,value)}
+    finally{
+      busy=false;controls.forEach(x=>x.disabled=false);
+      name.disabled=picker.disabled=confirming;
+    }
+    if(!ok){
+      error.textContent=t.g&&state.namesConflict?'其他分頁已更新名稱。請重新整理後再試。':t.g?'名稱檔寫入失敗。請確認資料夾可寫入，或使用側欄「另存專案名稱」。':saveProblem();
+      return;
+    }
+    dlg.close();
+    if(after)after(t.id,confirming);
+  };
+  dlg.showModal();
+  if(confirming)cancel.focus();else{name.focus();name.select?.()}
 }
 
-function fillProjects() {
-  const sel = $('#proj');
-  const cur = sel.value;
-  sel.textContent = '';
-  const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
-  const nPj = state.groups.filter(g => g.kind === 'project').length;
-  add('', '全部專案');
-  add('__none__','未分類');
-  for (const g of state.groups) {
-    if (g.kind !== 'project' || !g.n) continue;   // 對不上任何對話就不列
-    add(g.id, '📁 ' + groupLabel(g));
+function classify(){
+  const c=state.byId.get(state.conv?.id);
+  if(!c||changingCats)return;
+  const svc=convSource(c),key=catKey(c),now=groupsOf(c);
+  const dlg=$('#cat-dialog'),error=$('#cat-error'),save=$('#cat-save'),cancel=$('#cat-cancel'),reset=$('#cat-reset');
+  const area=$('#cat-slots'),field=$('#cat-new'),list=$('#cat-list'),inputs=[];
+  area.textContent=list.textContent=field.value=error.textContent='';
+  $('#cat-service').textContent=svcName(svc);
+  for(const kind of slotsByService[svc]){
+    const label=categoryTitle(svc,kind),box=el('div','cat-slot'),sel=el('select'),input=el('input');
+    const original=nativeSlot(c,kind);
+    sel.id='cat-'+kind;
+    const cap=el('label','',label);cap.htmlFor=sel.id;
+    catOption(sel,'','未指定');
+    for(const t of state.categoryIndex.values())if(t.svc===svc&&t.kind===kind)
+      catOption(sel,t.id,displayName(t)+(t.id===original?'（備份）':''));
+    catOption(sel,'_new','＋ 新增本機'+(label==='Gem'?' ':'')+label);
+    sel.value=now.find(id=>validSlot(id,svc,kind))||'';
+    input.type='text';input.placeholder='新'+label+'名稱';input.maxLength=40;input.hidden=true;
+    input.setAttribute('aria-label',input.placeholder);
+    sel.onchange=()=>{input.hidden=sel.value!=='_new';if(!input.hidden)input.focus()};
+    inputs.push({kind,sel,input,original});box.append(cap,sel,input);area.append(box);
   }
-  for (const g of state.groups) {
-    if (g.kind !== 'gpt' || !g.n) continue;
-    add(g.id, '🤖 ' + groupLabel(g));
+  $('#cat-original').textContent=inputs.filter(i=>i.original)
+    .map(i=>categoryTitle(svc,i.kind)+'「'+displayName(catInfo(i.original))+'」').join('、')||'未指定';
+  const search=$('#cat-search'),empty=$('#cat-empty'),total=state.categoryCounts.get('');
+  const rows=[];
+  search.value='';
+  function filterCollections(){
+    const query=nameToken(search.value).toLocaleLowerCase();
+    let visible=0;
+    for(const r of rows){
+      r.row.hidden=!!query&&!nameToken(r.title.textContent).toLocaleLowerCase().includes(query);
+      if(!r.row.hidden)visible++;
+    }
+    list.hidden=!rows.length;
+    search.hidden=rows.length<=6&&!query;
+    empty.hidden=!!visible;
+    empty.textContent=rows.length?'沒有符合的收藏集。':'還沒有收藏集，在下方輸入名稱就能建立。';
   }
-  sel.value = cur && [...sel.options].some(o => o.value === cur) ? cur : '';
-  $('#proj-name').disabled = !sel.value || sel.value.startsWith('__');
-  // 「存成檔案」平常隱藏 —— 名稱會直接寫進 project-names.json，
-  // 只有寫檔失敗（唯讀資料夾之類）時 renameGroup() 才把它顯示出來
-  return nPj;
-}
-
-async function renameGroup() {
-  const id = $('#proj').value;
-  if (!id || id === '__none__') return;
-  const g = state.groups.find(x => x.id === id);
-  const names = Object.assign({}, state.names);
-  const now = names[id] || (g && g.name) || '';
-  const v = prompt('幫這個' + (g && g.kind === 'gpt' ? '自訂 GPT' : '專案') + '取個名字：\n'
-    + '（' + (g ? g.titles.slice(0, 3).join('、') : '') + '…）', now);
-  if (v === null) return;
-  if (v.trim()) names[id] = v.trim(); else delete names[id];
-  const ok = await saveNames(names);
-  fillProjects();
-  renderList(true);
-  if (state.conv) renderConv();
-  $('#proj-save').hidden = ok;      // 有寫進檔案就不用再手動下載
+  search.oninput=filterCollections;
+  search.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing)e.preventDefault();
+    if(e.key==='Escape'&&search.value){e.preventDefault();search.value='';filterCollections()}
+  };
+  function updateRow(r){
+    const t=catInfo(r.check.value);
+    r.title.textContent=t.name;
+    r.label.title=t.name;
+    r.edit.setAttribute('aria-label','改名「'+t.name+'」');
+    r.del.setAttribute('aria-label','刪除「'+t.name+'」');
+  }
+  function edited(id,deleted){
+    // 只更新受影響的列。尚未儲存的勾選、專案、Gem 與新增文字仍留在原處。
+    const i=rows.findIndex(r=>r.check.value===id);
+    if(i<0)return;
+    if(deleted){
+      rows[i].row.remove();rows.splice(i,1);
+    }else updateRow(rows[i]);
+    filterCollections();
+    if(deleted||!rows[i]||rows[i].row.hidden){
+      const target=rows.slice(i).find(r=>!r.row.hidden)||rows.find(r=>!r.row.hidden);
+      (target?.check||(!search.hidden?search:field)).focus();
+    }
+  }
+  for(const t of state.categoryIndex.values())if(t.kind==='collection'){
+    const row=el('div','collection-row'),label=el('label','cat-check'),check=el('input');
+    const title=el('span','collection-name'),n=total.get(t.id)||0;
+    const count=el('small','collection-size',n?n.toLocaleString('zh-TW')+' 段':'空');
+    count.title='全部平台的對話數';
+    check.type='checkbox';check.value=t.id;check.checked=now.includes(t.id);
+    const edit=el('button','flat collection-edit','改名'),del=el('button','flat collection-delete danger-text','刪除');
+    edit.type=del.type='button';
+    edit.onclick=()=>openGroupEditor(t.id,false,edited);
+    del.onclick=()=>openGroupEditor(t.id,true,edited);
+    const r={row,label,title,check,edit,del};
+    updateRow(r);rows.push(r);
+    label.append(check,title,count);row.append(label,edit,del);list.append(row);
+  }
+  filterCollections();list.scrollTop=0;
+  let busy=false;
+  reset.onclick=()=>{for(const i of inputs){i.sel.value=i.original;i.sel.onchange()}error.textContent=''};
+  cancel.onclick=()=>dlg.close();
+  dlg.oncancel=e=>{if(busy)e.preventDefault()};
+  $('#cat-form').onsubmit=async e=>{
+    e.preventDefault();if(busy)return;
+    // 改名與刪除會另行儲存，每次提交都要以最新設定為基礎。
+    const org=state.settings.organizer;
+    const items=org.items.slice(),links={...org.links},row={};
+    function create(kind,scope,name){
+      const existing=Array.from(state.categoryIndex.values()).find(t=>sameCategory(t,kind,scope,name));
+      if(existing)return existing.id;
+      let id=(scope?scope+'/'+kind+'/':'collection/')+'local/'+Date.now().toString(36);
+      while(catInfo(id)||items.some(t=>t?.id===id))id+='-1';
+      items.push({id,kind,svc:scope,name});return id;
+    }
+    for(const {kind,sel,input,original} of inputs){
+      let id=sel.value;
+      if(id==='_new'){
+        const name=nameToken(input.value);
+        if(!name||name.length>40){error.textContent='請輸入 1 至 40 字的名稱。';input.focus();return}
+        id=create(kind,svc,name);
+      }else if(id&&!validSlot(id,svc,kind)){
+        error.textContent='請選擇同一平台的分類。';return;
+      }
+      if(id!==original)row[kind]=id;
+    }
+    const saved=new Set(rows.map(r=>r.check).filter(x=>x.checked&&catInfo(x.value)?.kind==='collection').map(x=>x.value));
+    const name=nameToken(field.value);
+    if(name.length>40){error.textContent='收藏集名稱最多 40 字。';return}
+    if(name)saved.add(create('collection','',name));
+    if(saved.size)row.saved=[...saved];
+    if(Object.keys(row).length)links[key]=row;else delete links[key];
+    const previous=org.links[key]||{};
+    if(org.items.length===items.length&&previous.project===row.project&&previous.assistant===row.assistant&&
+       (previous.saved||[]).length===saved.size&&[...saved].every(id=>previous.saved.includes(id))){
+      dlg.close();return;
+    }
+    const controls=[save,cancel,reset,field,search,...rows.flatMap(r=>[r.check,r.edit,r.del]),...inputs.flatMap(i=>[i.sel,i.input])];
+    busy=true;controls.forEach(x=>x.disabled=true);
+    const ok=await saveCategories({...org,items,links});
+    busy=false;controls.forEach(x=>x.disabled=false);
+    if(ok)dlg.close();else error.textContent=saveProblem();
+  };
+  dlg.showModal();inputs[0].sel.focus();
 }
 
 /* 備援：伺服器寫不了檔時，讓使用者自己下載後放進 _viewer/ */
 function exportNames() {
-  const names = Object.assign({}, state.names);
-  for (const g of state.groups) if (g.name && !names[g.id]) names[g.id] = g.name;
+  const names = {...(state.pendingNames||state.names)};
+  for (const g of state.groups) if (g.name && !names[nativeId(g)] && !names[g.id]) names[nativeId(g)] = g.name;
   download(new Blob([JSON.stringify(names, null, 2)], { type: 'application/json' }),
     'project-names.json');
 }
@@ -186,13 +558,14 @@ function applyFilters(keep) {
   if (state.mode === 'full' && state.hits) {
     v = v.filter(c => state.hits.has(c.id));
   } else if (q) {
-    v = v.filter(c => c.title.toLowerCase().includes(q));
+    // 改過名的對話，用原本的標題也找得到
+    v = v.filter(c => c.title.toLowerCase().includes(q) || c.originalTitle?.toLowerCase().includes(q));
   }
   if (onlyBranch) v = v.filter(c => c.br > 1);
   if (onlyStar) v = v.filter(isFavorite);
   const pj = $('#proj').value;
-  if (pj === '__none__') v = v.filter(c => !c.pj && !c.gz);
-  else if (pj) v = v.filter(c => c.pj === pj || c.gz === pj);
+  if (pj === '__none__') v = v.filter(c => !state.membership.get(c).length);
+  else if (pj) v = v.filter(c => state.membership.get(c).includes(pj));
 
   if (sort === 'title') v.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'));
   else if (sort === 'n') v.sort((a, b) => b.n - a.n);
@@ -298,6 +671,7 @@ async function openConv(id, highlight) {
   if(ticket!==openToken)return;
   if(convSvc(id)==='claude'||conv.service==='claude')cleanClaude(conv);
   conv.title=state.byId.get(id)?.title || conv.title;
+  flushNames();
   state.conv = conv;
   document.body.classList.remove('zooming');
   state.focus=null;
@@ -330,7 +704,7 @@ async function openConv(id, highlight) {
     if(m)for(let parent=m.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
     if (m) m.scrollIntoView({ block: 'center' });
   }
-  }catch(e){if(ticket!==openToken)return;console.error(e);$('#home').hidden=$('#conv').hidden=true;$('#empty').hidden=false;$('#intro').textContent='讀取對話失敗，請確認檢視器仍在執行。'+e.message;}
+  }catch(e){if(ticket!==openToken)return;console.error(e);$('#home').hidden=$('#conv').hidden=true;$('#empty').hidden=false;$('#intro').textContent='讀取對話失敗，請確認 Coco Reader 仍在執行。'+e.message;}
 }
 
 function findNode(conv, q) {
@@ -341,7 +715,7 @@ function findNode(conv, q) {
   return null;
 }
 
-function renderConv() {
+function renderConversationHeader() {
   const conv = state.conv;
   setConversationTitle($('#ctitle'),conv.title);
   const meta = $('#cmeta');
@@ -359,14 +733,26 @@ function renderConv() {
   if(leafCount(conv)>1)add(ic?.forks?ic.forks+' 個分岔':leafCount(conv)+' 條路徑','br');
   if(conv.archived)add('已封存');
   $('#ctitle').title=conv.title+'　更新 '+fmtTime(conv.update_time);
-  const g = ic && state.groups.find(x => x.id === (ic.pj || ic.gz));
-  if (g) {
-    const s = el('span', 'in-group', (g.kind === 'project' ? '📁 ' : '🤖 ') + groupLabel(g));
-    s.title = '點一下只看這個' + (g.kind === 'project' ? '專案' : '自訂 GPT') + '的對話';
-    s.onclick = () => { $('#proj').value = g.id; fillProjects(); applyFilters(); };
+  const badges=ic?groupsOf(ic):[];
+  for (const id of badges.slice(0,4)) {
+    const info = catInfo(id);
+    const s = el('button', 'in-group flat', info.icon + ' ' + catName(id));
+    s.title = catName(id)+' · 點一下只看這個分類的對話';
+    s.onclick = () => {
+      if(state.source && state.source!==convSource(ic))$('#sources').children[0].click();
+      $('#proj').value=id;
+      $('#proj').onchange();
+    };
     meta.appendChild(s);
   }
-
+  if(badges.length>4){
+    const more=el('button','in-group flat','＋'+(badges.length-4));
+    more.title='管理所有分類';more.onclick=classify;meta.append(more);
+  }
+}
+function renderConv() {
+  const conv=state.conv;
+  renderConversationHeader();
   const thread = $('#thread');
   thread.textContent = '';
   thread.appendChild(renderThread(conv, state.path, {
@@ -696,10 +1082,10 @@ async function exportHtml(withAssets) {
     const rawConv = JSON.stringify({...conv,_memo:undefined});
     const iconMap = await richMessage.iconSubset(rawConv);
     const [css, core, tpl] = await Promise.all([
-      textResource('style.css?v=143'),
-      Promise.all(['marked.js','visual.js','components.js','core.js'].map(f=>textResource(f+'?v=143')))
+      textResource('style.css?v=148'),
+      Promise.all(['marked.js','visual.js','components.js','core.js'].map(f=>textResource(f+'?v=148')))
         .then(([m,v,c,k])=>[m,v,'globalThis.richIcons='+JSON.stringify(iconMap),c,k].join('\n;\n')),
-      textResource('export-template.html?v=143'),
+      textResource('export-template.html?v=148'),
     ]);
 
     // 對話內容裡可能有 "</script>"，直接塞進 <script> 會把標籤提早關掉，
@@ -728,6 +1114,20 @@ async function exportHtml(withAssets) {
 
 /* ===================== 名稱面板 ===================== */
 
+let nmTimer = null;
+function flushNames() {
+  if (nmTimer !== null) return saveNameBox();
+}
+function refreshSpeakers() {
+  const nm = activeNames();
+  const a = nm.a || svcName();
+  for (const box of $('#thread').children) {
+    const n = state.conv.nodes[box.dataset.node];
+    if (!n) continue;
+    const label = box.querySelector('.speaker-name');
+    if (label) label.textContent = n.r === 'user' ? nm.u || '你' : n.m ? a + ' · ' + n.m : a;
+  }
+}
 function fillNameBox() {
   const lbl = [...document.querySelectorAll('#namebox label')][1];
   if (lbl) lbl.childNodes[0].nodeValue = svcName() + ' 顯示為';
@@ -738,6 +1138,9 @@ function fillNameBox() {
   $('#nm-user').placeholder = d.u || '你';
   $('#nm-asst').placeholder = d.a || svcName();
   $('#nm-apply').checked = !!state.settings.applyNames;
+  updateNameHint();
+}
+function updateNameHint() {
   const eff = nameFor(state.conv && state.conv.id);
   $('#nm-hint').textContent = (eff.u || eff.a)
     ? `目前會顯示成「${eff.u || '你'} / ${eff.a || svcName()}」`
@@ -745,6 +1148,8 @@ function fillNameBox() {
 }
 
 async function saveNameBox() {
+  clearTimeout(nmTimer);
+  nmTimer = null;
   if (!state.conv) return;
   const m = state.settings.names || (state.settings.names = {});
   const u = $('#nm-user').value.trim();
@@ -752,23 +1157,23 @@ async function saveNameBox() {
   if (u || a) m[state.conv.id] = { u, a };
   else delete m[state.conv.id];
   state.settings.applyNames = $('#nm-apply').checked;
-  fillNameBox();
-  renderConv();
+  updateNameHint();
+  refreshSpeakers();
   await saveSettings();
 }
 
 async function setAsDefault() {
+  if (!state.conv) return;
+  clearTimeout(nmTimer);
+  nmTimer = null;
   const m = state.settings.names || (state.settings.names = {});
   const u = $('#nm-user').value.trim();
   const a = $('#nm-asst').value.trim();
   m._default = { u, a };
-  // 設成預設之後，這個對話就不用再存一份一樣的
-  if (state.conv && m[state.conv.id]
-      && m[state.conv.id].u === u && m[state.conv.id].a === a) {
-    delete m[state.conv.id];
-  }
+  delete m[state.conv.id];
+  state.settings.applyNames = $('#nm-apply').checked;
   fillNameBox();
-  renderConv();
+  refreshSpeakers();
   const ok = await saveSettings();
   $('#nm-hint').textContent = ok ? '已設為所有對話的預設名稱' : '存檔失敗（設定只留在這次瀏覽）';
 }
@@ -792,7 +1197,7 @@ function initSidebar() {
   $('#side-hide').onclick = () => setSidebar(true, true);
   $('#side-show').onclick = () => setSidebar(false, true);
   document.addEventListener('keydown', e => {
-    if (e.key === 'b' && (e.ctrlKey || e.metaKey)) {
+    if (e.key === 'b' && (e.ctrlKey || e.metaKey) && !document.querySelector('dialog[open]')) {
       e.preventDefault();
       setSidebar(!document.querySelector('#app').classList.contains('side-off'), true);
     }
@@ -804,6 +1209,7 @@ function initSidebar() {
 function showHome(clearHash = true) {
   ++openToken;
   closeTree(false);
+  flushNames();
   state.conv = null;
   state.path = [];
   state.defaultPath = [];
@@ -826,6 +1232,14 @@ function showHome(clearHash = true) {
 }
 
 function setupHome(index) {
+  if(index.skipped){
+    const warning=$('#import-warning');
+    warning.hidden=false;
+    for(const [svc,kept] of Object.entries(index.skipped)){
+      warning.append(el('div','',svcName(svc)+(kept?' 這次未更新，暫時顯示上次的內容。':' 這次沒有可讀取的資料，已略過。')));
+    }
+    warning.append(el('small','','其他平台仍可閱讀。放入新備份後重新啟動，或用 --rebuild 重新建立索引。'));
+  }
   const stats = $('#home-stats');
   for (const id of ['chatgpt','claude','gemini']) {
     const n = state.index.filter(c => convSource(c) === id).length;
@@ -931,9 +1345,12 @@ async function init() {
   state.service = d.service || 'chatgpt';
   loadTitles();
   $('#rename-title').onclick=editTitle;
+  $('#classify').onclick=classify;
+  $('#refresh-reader').onclick=()=>location.reload();
   state.latest = d.latest || '';
   state.multiImport = (d.imports || []).filter(Boolean).length > 1;
   state.groups = groups;
+  indexCategories();
   state.source='';
   for(const [id,title] of [['','全部'],['chatgpt','ChatGPT'],['claude','Claude'],['gemini','Gemini']]){
     const n=state.index.filter(c=>!id||convSource(c)===id).length;
@@ -983,7 +1400,7 @@ async function init() {
   };
   $('#btn-full').onclick=()=>{search(true);$('#q').focus()};
   $('#by-title').onclick=()=>{search(false);$('#q').focus()};
-  $('#proj').onchange = () => { fillProjects(); applyFilters(); };
+  $('#proj').onchange = () => applyFilters();
   $('#proj-name').onclick = renameGroup;
   $('#proj-save').onclick = e => { e.preventDefault(); exportNames(); };
   $('#f-branch').onchange = applyFilters;
@@ -1002,8 +1419,7 @@ async function init() {
   document.addEventListener('click',e=>{
     if(!e.target.closest('#exports')||e.target.closest('.menu button'))$('#exports').open=false;
   });
-  let nmTimer;
-  $('#prefs').onclose=()=>{if(nmTimer){clearTimeout(nmTimer);nmTimer=null;saveNameBox()}};
+  $('#prefs').onclose=flushNames;
   for (const id of ['#nm-user', '#nm-asst']) {
     $(id).addEventListener('input', () => {
       clearTimeout(nmTimer);
@@ -1058,7 +1474,7 @@ function setupPrefs(){
         const row=el('div');row.append(el('span','',label),el('strong','',size(usage[key])));area.append(row);
       }
       area.append(el('p','',(usage.export===null?'舊版資料夾未單獨統計解壓檔。':'')+'索引與附件供閱讀使用，請保留。確認匯入完整後，可將原始 ZIP 移到其他磁碟備存。'));
-    }catch{area.textContent='無法統計，請確認本機檢視器仍在執行。'}
+    }catch{area.textContent='無法統計，請確認 Coco Reader 仍在執行。'}
     finally{this.disabled=false;this.textContent='重新統計'}
   };
   $('#done').onclick=()=>$('#prefs').close();
@@ -1111,7 +1527,7 @@ function editTitle(){
     if(!ok){
       if(prev===undefined)delete titles[key];else titles[key]=prev;
       reset.disabled=prev===undefined;
-      error.textContent='儲存失敗，請確認程式仍在執行且資料夾可寫入。';
+      error.textContent=saveProblem();
       return;
     }
     c.title=value;
@@ -1155,7 +1571,7 @@ function showStar(c){
       if(!await saveSettings()){
         stars[key]=prev;
         if(state.conv?.id===c.id)showStar(c);
-        applyFilters();alert('無法儲存星號，請確認檢視器仍在執行且資料夾可寫入。');
+        applyFilters();alert(saveProblem());
       }
     }finally{b.disabled=false}
   };

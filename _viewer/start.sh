@@ -4,7 +4,7 @@ cd "$(dirname "$0")" || exit 1
 
 for PY in python3 python; do
   if command -v "$PY" >/dev/null 2>&1; then
-    exec "$PY" launch.py
+    exec "$PY" launch.py "$@"
   fi
 done
 

@@ -289,11 +289,24 @@ def main():
         ft_buf, ft_size = {}, 0
 
     total = 0
+    # 匯出檔若有記對話屬於哪個專案（project_uuid 或 project 物件），就自動歸類
+    in_project = collections.Counter()
+    project_titles = collections.defaultdict(list)
+    project_names = {}
     for c in convs:
         cid = c.get("uuid")
         if not paths.safe_id(cid):
             continue
         nodes, cur, leaves = build_one(c)
+        proj = c.get("project")
+        pid = c.get("project_uuid") or (proj.get("uuid") if isinstance(proj, dict) else None)
+        pid = pid if isinstance(pid, str) and paths.safe_id(pid) else None
+        if pid:
+            in_project[pid] += 1
+            if len(project_titles[pid]) < 3:
+                project_titles[pid].append(c.get("name") or "(無標題)")
+            if isinstance(proj, dict) and proj.get("name"):
+                project_names.setdefault(pid, proj["name"])
         conv = {
             "id": cid,
             "title": c.get("name") or "(無標題)",
@@ -326,7 +339,7 @@ def main():
         index.append({
             "id": cid,
             "title": conv["title"],
-            "pj": None, "gz": None,
+            "pj": pid, "gz": None,
             "ct": conv["create_time"],
             "ut": conv["update_time"],
             "n": nmsg,
@@ -376,8 +389,9 @@ def main():
             seen.add(pid)
             i += 1
             docs = p.get("docs") or []
-            groups.append({"id": pid, "kind": "project", "no": i,
-                           "n": 0, "titles": [], "files": len(docs),
+            groups.append({"id": pid, "kind": "project", "no": i, "svc": "claude",
+                           "n": in_project.get(pid, 0), "titles": project_titles.get(pid, []),
+                           "files": len(docs),
                            "name": p.get("name") or "", "note": p.get("description") or ""})
 
             items = []
@@ -401,6 +415,13 @@ def main():
                 "ut": p.get("updated_at") or "",
                 "docs": items,
             })
+    # 對話指到的專案不在 projects 裡（例如沒下載 projects-000.zip）：仍列出來
+    for pid, n in in_project.items():
+        if pid not in seen:
+            i += 1
+            groups.append({"id": pid, "kind": "project", "no": i, "svc": "claude", "n": n,
+                           "titles": project_titles[pid], "files": 0,
+                           "name": project_names.get(pid, ""), "note": ""})
     with open(os.path.join(out, "groups.json"), "w", encoding="utf-8") as fh:
         json.dump(groups, fh, ensure_ascii=False)
     with open(os.path.join(out, "files.json"), "w", encoding="utf-8") as fh:
@@ -422,7 +443,10 @@ def main():
     branched = sum(1 for c in index if c["br"] > 1)
     nd = sum(len(k["docs"]) for k in knowledge)
     nc = sum(d["len"] for k in knowledge for d in k["docs"])
-    print("  專案 %d 個（匯出檔沒有記對話歸屬，只能列出名稱）" % len(groups))
+    if in_project:
+        print("  專案 %d 個（%d 個對話有記專案）" % (len(groups), sum(in_project.values())))
+    else:
+        print("  專案 %d 個（匯出檔沒有記對話歸屬，可在檢視器裡手動歸類）" % len(groups))
     if nd:
         print("  專案知識庫：%d 個檔案／%s 字" % (nd, format(nc, ",")))
     na = sum(len(g["docs"]) for g in made if g["kind"] == "artifact")

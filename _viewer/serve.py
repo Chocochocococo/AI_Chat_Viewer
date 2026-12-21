@@ -120,12 +120,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return "text/javascript; charset=utf-8"
         if path.lower().endswith(".css"):
             return "text/css; charset=utf-8"
-        if path.lower().endswith(".dat"):
+        if path.lower().endswith((".dat",".pdf")):
             try:
                 with open(path, "rb") as fh:
                     head = fh.read(4096)
                 for sig, mime in MAGIC:
                     if head.startswith(sig):
+                        self._pdf = mime == "application/pdf"
                         if mime == "image/webp" and head[8:12] != b"WEBP":
                             continue
                         return mime
@@ -143,6 +144,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return t
 
     # 只有這幾個路徑可以寫檔，各自對應一個固定的檔名
+    settings_lock = threading.Lock()
     WRITABLE = {
         "/_viewer/api/project-names": "project-names.json",
         "/_viewer/api/settings": "settings.json",
@@ -169,7 +171,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             data = json.loads(self.rfile.read(n).decode("utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("格式必須是物件")
+            compare_names = False
             if target == "project-names.json":
+                # 舊版傳來的是純字串對照表，新版另附開啟時讀到的檔案內容。
+                if isinstance(data.get("previous"), dict) and isinstance(data.get("names"), dict):
+                    compare_names = True
+                    previous_names, data = data["previous"], data["names"]
                 if not all(isinstance(k, str) and isinstance(v, str)
                            for k, v in data.items()):
                     raise ValueError("格式必須是 {id: 名稱}")
@@ -177,7 +184,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             else:
                 clean = data
             path = os.path.join(paths.work_dir(), target)
-            paths.write_json(path, clean)
+            if target == "settings.json":
+                # Compare and write under the same lock across all browser tabs.
+                with self.settings_lock:
+                    current = 0
+                    if os.path.exists(path):
+                        with open(path, encoding="utf-8-sig") as fh:
+                            current = json.load(fh).get("_revision", 0)
+                    if data.get("_revision", 0) != current:
+                        self.send_error(409, "Settings updated in another tab")
+                        return
+                    if "_revision" in data:
+                        clean["_revision"] = current + 1
+                    paths.write_json(path, clean)
+            else:
+                with self.settings_lock:
+                    if compare_names:
+                        current_names = {}
+                        if os.path.isfile(path):
+                            with open(path, encoding="utf-8-sig") as fh:
+                                current_names = json.load(fh)
+                        if previous_names != current_names:
+                            self.send_error(409, "Names updated in another tab")
+                            return
+                    paths.write_json(path, clean)
         except Exception as e:
             self.send_error(400, "Invalid request or write failed")
             return
@@ -194,14 +224,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options","DENY")
-        if p not in ("/_viewer/", "/_viewer/index.html","/_viewer/files.html","/_viewer/knowledge.html"):
+        if getattr(self,"_pdf",False):
+            self.send_header("Content-Disposition","inline")
+        elif p not in ("/_viewer/", "/_viewer/index.html","/_viewer/files.html","/_viewer/knowledge.html"):
             self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+        self._pdf=False
         super().end_headers()
 
     def list_directory(self, path):
         self.send_error(403)
 
     def send_head(self):
+        self._pdf=False
         if self.headers.get("Host") not in ("127.0.0.1:%d"%self.server.server_address[1], "localhost:%d"%self.server.server_address[1]):
             self.send_error(403)
             return
@@ -215,6 +249,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 return io.BytesIO(body)
+        # Optional catalogues do not exist in every single-platform index.
+        if clean in ("/_viewer/data/claude-items.json", "/_viewer/data/gemini-files.json"):
+            if not os.path.isfile(self.translate_path(clean)):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                return io.BytesIO(b"[]")
         if clean == "/_viewer/api/storage":
             if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                 self.send_error(403)
@@ -259,7 +301,7 @@ def serve(port=PORT, open_browser=True):
         print("連接埠 %d 無法使用（%s）" % (port, e))
         return 2
     with httpd:
-        print("檢視器已啟動")
+        print("Coco Reader 已啟動")
         print("  " + url)
         print("  按 Ctrl+C 結束")
         if open_browser:

@@ -7,8 +7,8 @@
 
 資料夾擺法：
   新版（自帶）  <app>/export/ 放匯出檔，整個 <app> 資料夾可以直接搬走
-      ChatGPT_viewer/
-        ChatGPT檢視器.exe
+      Coco Reader/
+        Coco Reader.exe
         某某備份.zip          ← 丟進來就會自動匯入
         export/               ← 解出來的匯出檔
           file-*.dat  file_*.dat  library_files.json …
@@ -284,3 +284,33 @@ def write_json(path, value):
     finally:
         if os.path.exists(f.name):
             os.unlink(f.name)
+
+
+def retry_stamp(failed):
+    """Only probe sources that failed. Retry if their input changes in place."""
+    import hashlib
+    stamps={}
+    for svc in failed:
+        if svc=="gemini":
+            files=gemini_sources()
+        elif svc=="chatgpt":
+            files=conversation_sources()
+        elif svc=="claude":
+            files=claude_sources()
+            for d in claude_project_dirs():
+                files.extend(glob.glob(os.path.join(glob.escape(d),"projects","*.json")))
+                files.append(os.path.join(d,"projects.json"))
+            for d in claude_code_dirs():
+                for root,_,names in os.walk(d):
+                    files.extend(os.path.join(root,n) for n in names if n.lower().endswith((".json",".jsonl")))
+        else:
+            continue
+        digest=hashlib.sha256()
+        for p in sorted(files):
+            try:
+                st=os.stat(p)
+                digest.update(("%s|%d|%d\n"%(os.path.relpath(p,app_dir()),st.st_size,st.st_mtime_ns)).encode())
+            except OSError:
+                continue
+        stamps[svc]=digest.hexdigest()
+    return stamps

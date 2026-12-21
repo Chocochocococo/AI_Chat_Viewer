@@ -1,61 +1,45 @@
-# AI 聊天室備份檢視器
+# Coco Reader
 
-瀏覽 ChatGPT 與 Claude 匯出備份的本機網頁工具，重點是看得到每則訊息的所有分支（重新生成過的回覆、編輯過的提問）。
+**v1.4.8　·　ChatGPT、Claude、Gemini 離線備份閱讀器**
 
-純本機執行，不連外網，資料不會離開你的電腦。
+在本機整理三個平台的對話，搜尋全文、查看分支、重讀附件，並匯出 HTML、Markdown、JSONL 或 PNG 長圖。程式會在電腦上啟動本機服務，以瀏覽器開啟閱讀介面。
 
-2026/8/29新增：額外新增Claude code對話檢視器檔案，詳見最底下。
+[使用說明](使用說明.md) · [離線圖文版](使用說明.html) · [第三方授權](_viewer/LICENSES.md)
 
-## 怎麼用
+Windows 版請到 [Releases](https://github.com/Chocochocococo/Coco-Reader/releases/latest) 下載 `Coco-Reader-v1.4.8.zip`，解壓後雙擊 `Coco Reader.exe` 即可，不用安裝 Python。
 
-1. 下載你的備份，會收到一封信，裡面有 zip：
+這裡提供原始碼，不含 Windows 執行檔。使用 Python 3.8 以上版本，在 `_viewer` 目錄執行 `python launch.py`。請勿上傳個人備份、索引或設定。更新時保留 `export/` 和 `_viewer/` 裡的資料。
 
-   | 服務 | 位置 |
-   |---|---|
-   | ChatGPT | 設定 → 資料控制 → 匯出資料 |
-   | Claude | Settings → Privacy → Export data |
+## 專案結構
 
-2. 解開這個壓縮檔，把下載到的備份 zip 直接丟進同一個資料夾（不用自己解壓）：
+- launch.py、paths.py、importer.py 負責啟動、識別來源和解壓縮。每批原始對話放在 export/_imports，圖片和附件通常放在 export。請保留原始 ZIP，作為重建索引的來源。
+- build.py 處理 ChatGPT 的分片或單一 JSON。視覺化欄位存放在節點的 visuals，依名稱找到的檔案內容放在 refs。只讀取匯出內容，不會執行備份內的 Python 或 shell。
+- claude_build.py 處理 Claude 的 chat_messages、部分工具內容與 projects 資料夾。缺少目前節點時，依時間與順序推定分支。沒有實體附件時只能使用匯出檔中的純文字。
+- gemini_build.py 處理 Google Takeout 的 Gemini 活動紀錄與附件。
+- build_all.py 合併多個來源。_viewer/data 下有 index.json、conv、ft、files.json、groups.json 及可能的 knowledge.json、kdoc。原始附件仍從 export 讀取。避免在只有索引而缺原始 JSON 的狀態下重建。
+- serve.py 使用 Python 標準函式庫，預設從 8777 開始尋找空閒埠。可在命令列執行 python launch.py 8888 指定起始埠。
+- index.html、app.js、style.css 提供主介面。files.html 為整合資料頁，knowledge.html 保留舊連結。
+- core.js、components.js 和 visual.js 共用於主畫面和 export-template.html 的單檔匯出。Markdown 使用本地 Marked，圖示取自 Lucide，放在 icons.js，用到時才載入；單檔匯出只內嵌用到的圖示。授權見 LICENSES.md。
+- settings.json 儲存外觀、顯示名稱、星號與本機分類，project-names.json 儲存備份專案與 GPT 別名，imported.json 記錄已處理的 ZIP。
 
-       任意資料夾/
-         AI備份檢視器.exe
-         某某備份.zip
-         _viewer/
+## Windows 重新建置
 
-3. 雙擊 AI備份檢視器.exe
+在 Windows 的 _viewer 資料夾中執行以下命令。執行成品無須另裝 Python。
 
-第一次會自動解壓並轉檔（約 1～3 分鐘，畫面有進度），然後開瀏覽器；之後直接進畫面。備份 zip 解完可以移走，整個資料夾可壓縮帶到別台電腦。
+    python -m pip install pyinstaller
+    python build-exe.py
 
-## 幾個重點
+產出 dist/Coco Reader.exe。原始碼或介面修改後須重新打包，使用 Python 版則可直接重啟。
 
-| 情況 | 結果 |
-|---|---|
-| 兩家的 zip 放同一個資料夾 | 合併成一份清單，可切換只看某一家 |
-| 之後丟入新的備份 zip | 自動匯入、依對話合併，不會重複 |
-| 對話已在新備份中消失 | 保留舊備份那版，標示「舊備份」 |
-| 已解壓好的匯出資料夾 | 把 _viewer 和 exe 放進去即可 |
+## 產生乾淨的分享包
 
-## 需要安裝什麼
+    python make-share-zip.py
 
-| 方式 | 需求 |
-|---|---|
-| exe | 什麼都不用裝 |
-| Python | 3.8 以上，不需要 pip install 任何套件 |
+只包含兩份使用說明及 dist 內新建的執行檔。缺少該執行檔時會停止。請勿直接壓縮已使用過的資料夾分享，因為裡面可能有對話與附件。
 
-用 Python 跑：Windows 雙擊 `_viewer\啟動檢視器.cmd`，Mac / Linux 執行 `sh start.sh`。
+## 渲染方式
 
-exe 沒有數位簽章，Windows 可能跳「不明發行者」或防毒誤判，這是 PyInstaller 打包的通病。介意的話改用 Python 版，或自己執行 `python build-exe.py` 重新打包。
-
-## 主要功能
-
-- 分支：訊息上方的 `‹ 2/3 ›` 切換版本，右上角「分支圖」看整棵樹
-- 搜尋：搜標題，或全文搜尋所有訊息內容（涵蓋所有分支）
-- 匯出：單一對話存成獨立 HTML、Markdown，或 SillyTavern 的 JSONL
-- 名稱：可把「你 / ChatGPT」換成自訂名字，只改顯示不動原始文本
-- 檔案：GPT檔案庫（圖片與附件）、Claude專案知識庫（專案上傳的檔案）
-- 版面：側欄可收合（左上角 « 或 Ctrl+B），小螢幕預設收起
-
-詳細說明見 `_viewer/README.md`。
+components.js 先辨識對話中的宣告式版面，將允許的元件、顏色、尺寸與樣板輸出成內嵌版面，其他文字由 Marked 處理。支援基本資料、欄位存取、比較、四則運算和條件式，不支援執行任意函式。內含 Lucide 圖示，授權見 LICENSES.md。
 
 ---
 
@@ -76,5 +60,5 @@ exe 沒有數位簽章，Windows 可能跳「不明發行者」或防毒誤判�
 
 本檢視器由ChatGPT製作，感謝ChatGPT👍
 
-## 為什麼不跟AI備份檢視器合併就好？
+## 為什麼不跟Coco Reader合併就好？
 因為我的對話紀錄不多，而且瀏覽器打開直接用還是比較方便。

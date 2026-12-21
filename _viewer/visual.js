@@ -102,6 +102,7 @@ function preview(code,title='互動內容'){
   let mode=document.documentElement.dataset.mode;
   w.refreshTheme=()=>{if(!active&&mode!==document.documentElement.dataset.mode){mode=document.documentElement.dataset.mode;mount(false)}};
   if(scripts)w.append(el('small','notice','靜態預覽可能留白。僅對信任的內容啟動互動，外部套件可能無法載入。'));
+  w.copySource=code;
   w.append(sourcePanel(code,'查看原始碼'));
   return w;
 }
@@ -247,6 +248,7 @@ function chart({rows,x,series,type,title,meta,raw}){
   plot.redraw=draw;
   new ResizeObserver(draw).observe(plot);
   if(meta.footer)w.append(el('small','notice',meta.footer));
+  w.copySource=typeof raw==='string'?raw:JSON.stringify(raw,null,2);
   w.append(sourcePanel(raw,'圖表原始資料'));return w;
 }
 function decodeVisual(v,refs={},title='',level=0){
@@ -278,6 +280,21 @@ function decodeVisual(v,refs={},title='',level=0){
 function drawVisual(v){
   if(v.markup){const node=el('div','ui-content');richMessage.insert(node,v.code);return node}
   return v.spec?chart(v.spec):preview(v.code,v.title)}
+// 一般技術回答保留可選取的原始碼。只有展開時才建立預覽，複製與 PNG 不會重複計入。
+function codeExample(source,v){
+  const wrap=el('div','code-example'),pre=el('pre');
+  pre.append(el('code','',source.replace(/\r?\n$/,'')));wrap.append(pre);
+  if(v){
+    const details=el('details','code-preview');
+    details.append(el('summary','','預覽結果'));
+    details.ontoggle=()=>{
+      if(!details.open||details.children.length>1)return;
+      try{details.append(drawVisual(v))}catch{details.append(el('p','','無法預覽此格式。'))}
+    };
+    wrap.append(details);
+  }
+  return wrap;
+}
 function renderVisualText(body,n){
   const raw=n.x||'',refs=n.refs||{},items=[],seen=new Set(),extra=n.visuals||[];
   const toKey=v=>v.code||JSON.stringify(v.spec.raw);
@@ -285,6 +302,10 @@ function renderVisualText(body,n){
   function decode(v){try{return decodeVisual(v,refs)}catch{return null}}
   const recovered=extra.map(decode).filter(Boolean);
   const full=decode(raw);
+  const ordinary=!n.hidden&&n.r!=='tool'&&(!n.recipient||n.recipient==='all');
+  if(ordinary&&full&&!full.markup&&/^(?:<|[{\[])/.test(raw.trim())){
+    body.append(codeExample(raw,full));return;
+  }
   if(!full&&!richMessage.detect(raw)&&/^\s*\{/.test(raw)&&/visual|canvas|chart|widget|artifact/i.test(n.recipient||'')){
     body.append(recover('視覺化資料',raw,'備份中沒有可直接預覽的內容。'));return;
   }
@@ -296,8 +317,12 @@ function renderVisualText(body,n){
     (m,fence,language,code,kind,payload,attrs,artifact)=>{
       if(fence||artifact){
         const lang=(language||attrs||'').toLowerCase();
-        if(!/html|svg|visual|widget|chart|json|artifact|canvas/.test(lang)&&!artifact)return m;
+        if(!/html|xml|svg|visual|widget|chart|json|artifact|canvas/.test(lang)&&!artifact)return m;
         const v=decode(code||artifact);
+        if(fence&&ordinary&&/^(?:html?|xml|svg|jsonc?|application\/json|text\/html)\b/i.test(lang.trim())){
+          if(v)seen.add(toKey(v));
+          return slot(codeExample(code,v));
+        }
         if(v)return slot(add(v));
         return artifact?slot(sourcePanel(m,'Artifact 原始內容')):m;
       }
