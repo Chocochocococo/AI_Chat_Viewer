@@ -61,13 +61,18 @@ def main():
         print("正在轉換備份資料，大約需要 1-3 分鐘…" if has_data
               else "第一次使用，正在轉換備份資料，大約需要 1-3 分鐘…\n")
         try:
-            build_all.main()
+            rc = build_all.main()
         except SystemExit as e:
-            if e.code:
-                return e.code
+            rc = e.code
         except Exception as e:
             print("\n轉檔失敗：%s" % e)
             return 1
+        if rc:
+            # 轉檔失敗時不要拿舊的（或不存在的）索引繼續開，免得看起來像資料不見
+            print("\n轉檔沒有完成（代碼 %s），請檢查上面的訊息。" % rc)
+            if not paths.has_data():
+                return rc
+            print("先用上一次轉好的資料開啟。")
         print()
 
     port = serve._arg_port(8777)

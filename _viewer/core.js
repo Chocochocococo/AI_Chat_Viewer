@@ -8,6 +8,21 @@ function el(tag, cls, txt) {
   if (txt != null) e.textContent = txt;
   return e;
 }
+// Estimate full-width characters once. CSS adapts the result to the live column width.
+function titleUnits(text) {
+  let units=0;
+  for(const ch of String(text||'')){
+    if(/[\u0300-\u036f\ufe0f\u200d]/u.test(ch))continue;
+    units+=/[\x00-\x7f]/.test(ch) ? 0.56 : 1;
+    if(units>160)break;
+  }
+  return Math.max(1,Math.ceil(units));
+}
+function setConversationTitle(node,text){
+  node.textContent=text;
+  node.title=text;
+  node.style.setProperty('--title-units',String(titleUnits(text)));
+}
 function esc(s) {
   return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -22,103 +37,68 @@ function fmtDate(t) {
   const d = new Date(t * 1000);
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
 }
+// 清單與分支圖的一行摘要用：拿掉 Markdown 符號、表格框線、HTML 標籤與備份裡的私用標記
+function plainText(s) {
+  if (!s) return '';
+  return String(s)
+    .replace(/```[^\n]*\n?/g, ' ')
+    .replace(/\ue200[^\ue201]*\ue201?/g, ' ')
+    .replace(/<\/?[a-z][^>]{0,200}>/gi, ' ')
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/^\s*\|?[\s:|-]+\|[\s:|-]*$/gm, ' ')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/\s*\|\s*/g, ' ');
+}
 function firstLine(s, n = 60) {
   if (!s) return '';
   const t = s.replace(/\s+/g, ' ').trim();
   return t.length > n ? t.slice(0, n) + '…' : t;
 }
 
-/* ===================== 極簡 Markdown ===================== */
-
+// Imported HTML can only be displayed in the preview sandbox.
+const renderer=new marked.Renderer();
+renderer.html=({text})=>esc(text);
+renderer.image=({text})=>esc(text||'圖片');
+renderer.link=function({href,tokens}){
+  const name=this.parser.parseInline(tokens);
+  return /^https?:\/\//i.test(href)?`<a href="${esc(href)}" rel="noopener noreferrer" target="_blank">${name}</a>`:name;
+};
 function md(src) {
-  if (!src) return '';
-  const blocks = [];
-  let s = src.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (m, lang, code) => {
-    blocks.push(`<pre><code data-lang="${esc(lang.trim())}">${esc(code.replace(/\n$/, ''))}</code></pre>`);
-    return ` B${blocks.length - 1} `;
-  });
-  s = esc(s);
-
-  const inline = t => t
-    .replace(/`([^`\n]+)`/g, (m, c) => `<code>${c}</code>`)
-    .replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>')
-    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*\w])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
-    .replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
-
-  const lines = s.split('\n');
-  const out = [];
-  let i = 0, para = [];
-  const flush = () => { if (para.length) { out.push('<p>' + inline(para.join('<br>')) + '</p>'); para = []; } };
-
-  while (i < lines.length) {
-    const ln = lines[i];
-    if (/^ B\d+ $/.test(ln.trim())) { flush(); out.push(ln.trim()); i++; continue; }
-    if (!ln.trim()) { flush(); i++; continue; }
-    let m;
-    if ((m = ln.match(/^(#{1,6})\s+(.*)$/))) {
-      flush(); const lv = Math.min(m[1].length, 4);
-      out.push(`<h${lv}>${inline(m[2])}</h${lv}>`); i++; continue;
-    }
-    if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(ln)) { flush(); out.push('<hr>'); i++; continue; }
-    if (/^\s*&gt;\s?/.test(ln)) {
-      flush(); const buf = [];
-      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) { buf.push(lines[i].replace(/^\s*&gt;\s?/, '')); i++; }
-      out.push('<blockquote>' + md(buf.join('\n')) + '</blockquote>'); continue;
-    }
-    if (ln.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
-      flush();
-      const row = r => r.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
-      const head = row(ln); i += 2;
-      let t = '<table><thead><tr>' + head.map(c => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>';
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
-        t += '<tr>' + row(lines[i]).map(c => `<td>${inline(c)}</td>`).join('') + '</tr>'; i++;
-      }
-      out.push(t + '</tbody></table>'); continue;
-    }
-    if (/^\s*([-*+]|\d+[.)])\s+/.test(ln)) {
-      flush();
-      const ordered = /^\s*\d+[.)]\s+/.test(ln);
-      let html = ordered ? '<ol>' : '<ul>';
-      let depth = 0;
-      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
-        const ind = (lines[i].match(/^\s*/)[0].length >= 2) ? 1 : 0;
-        const txt = lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '');
-        if (ind > depth) { html += (ordered ? '<ol>' : '<ul>'); depth = 1; }
-        else if (ind < depth) { html += (ordered ? '</ol>' : '</ul>'); depth = 0; }
-        html += `<li>${inline(txt)}</li>`; i++;
-      }
-      if (depth) html += ordered ? '</ol>' : '</ul>';
-      out.push(html + (ordered ? '</ol>' : '</ul>')); continue;
-    }
-    para.push(ln); i++;
-  }
-  flush();
-  return out.join('\n').replace(/ B(\d+) /g, (m, n) => blocks[+n]);
+  if(!src)return '';
+  try{return marked.parse(String(src),{renderer,gfm:true,breaks:true,async:false})}
+  catch{return '<pre>'+esc(src)+'</pre>'}
 }
 
 /* ===================== 樹的走訪 ===================== */
 
 function latestTime(conv, id, memo) {
-  if (memo.has(id)) return memo.get(id);
-  const n = conv.nodes[id] || {};
-  let best = n.t || 0;
-  for (const c of n.c || []) best = Math.max(best, latestTime(conv, c, memo));
-  memo.set(id, best);
-  return best;
+  const stack=[[id,false]];
+  while(stack.length){
+    const [k,finish]=stack.pop();if(memo.has(k)&&!finish)continue;
+    const n=conv.nodes[k]||{};
+    if(!finish){
+      memo.set(k,n.t||0);stack.push([k,true]);
+      for(const c of n.c||[])if(!memo.has(c))stack.push([c,false]);
+    }else{
+      let best=n.t||0;
+      for(const c of n.c||[])best=Math.max(best,memo.get(c)||0);
+      memo.set(k,best);
+    }
+  }
+  return memo.get(id);
 }
 /* 從 id 往下走到葉節點，每一步選最新的那條分支 */
 function descend(conv, id) {
   const memo = conv._memo || (conv._memo = new Map());
-  const out = [id];
+  const out = [id],seen=new Set(out);
   let cur = id;
   for (;;) {
     const ch = (conv.nodes[cur] || {}).c || [];
     if (!ch.length) break;
     let best = ch[0], bt = -1;
     for (const c of ch) { const t = latestTime(conv, c, memo); if (t >= bt) { bt = t; best = c; } }
+    if(seen.has(best))break;seen.add(best);
     out.push(best); cur = best;
   }
   return out;
@@ -126,8 +106,9 @@ function descend(conv, id) {
 function pathToRoot(conv, id) {
   const out = [];
   let cur = id;
-  while (cur) { out.unshift(cur); cur = (conv.nodes[cur] || {}).p; }
-  return out;
+  const seen=new Set();
+  while(cur&&!seen.has(cur)){seen.add(cur);out.push(cur);cur=conv.nodes[cur]?.p}
+  return out.reverse();
 }
 function pathThrough(conv, id) {
   return pathToRoot(conv, id).slice(0, -1).concat(descend(conv, id));
@@ -167,7 +148,9 @@ function renderThread(conv, path, opts) {
   const asset = opts.asset || (f => f);
   const dflt = new Set(opts.defaultPath || []);
   const nm = opts.names || {};
-  const svcName = opts.svc === 'claude' ? 'Claude' : 'ChatGPT';
+  document.querySelector('#thread')?.classList.toggle('claude-thread',opts.svc==='claude');
+  document.querySelector('#thread')?.classList.toggle('gemini-thread',opts.svc==='gemini');
+  const svcName = opts.svc==='gemini'?'Gemini':opts.svc === 'claude' ? 'Claude' : 'ChatGPT';
   const uName = nm.u || '你';
   const aName = nm.a || svcName;
 
@@ -183,7 +166,10 @@ function renderThread(conv, path, opts) {
     next.disabled = idx >= sibs.length - 1;
     prev.onclick = () => opts.onSwitch(pathIdx, sibs[idx - 1]);
     next.onclick = () => opts.onSwitch(pathIdx, sibs[idx + 1]);
-    w.append(prev, el('span', 'n', `${idx + 1}/${sibs.length}`), next);
+    prev.title='上一版';next.title='下一版';
+    w.append(prev, el('span', 'n', `版本 ${idx + 1} / ${sibs.length}`), next);
+    const original=sibs.find(id=>dflt.has(id));
+    if(!onDefault && original)control(w,'回到預設',()=>opts.onSwitch(pathIdx,original)).className='back';
     return w;
   };
 
@@ -204,14 +190,12 @@ function renderThread(conv, path, opts) {
     const w = el('div', 'tools');
     for (const t of list) {
       if (t.body) {
-        const det = document.createElement('details');
-        det.className = 'artifact';
-        det.appendChild(el('summary', null,
-          '📦 ' + (t.title || 'Artifact') + (t.lang ? '（' + t.lang + '）' : '')));
-        const body = el('div', 'tb');
-        body.innerHTML = md('```' + (t.lang || '') + '\n' + t.body + '\n```');
-        det.appendChild(body);
-        w.appendChild(det);
+        const v=decodeVisual(t.body,{},t.title);
+        if(v) w.append(drawVisual(v));
+        else if(/markdown|^md$/i.test(t.lang)){
+          const doc=el('details','artifact');const text=el('div','body');
+          text.innerHTML=md(t.body);doc.append(el('summary','',t.title||'文件'),text);w.append(doc);
+        }else w.append(sourcePanel(t.body,(t.title||'Artifact')+(t.lang?' · '+t.lang:'')));
       } else {
         const row = el('div', 'toolrow' + (t.err ? ' err' : ''));
         row.appendChild(el('span', 'tn', '🔧 ' + t.n));
@@ -230,7 +214,7 @@ function renderThread(conv, path, opts) {
   };
   const imgLink = (url, alt) => {
     const a = document.createElement('a');
-    a.href = url; a.target = '_blank';
+    a.href = url; a.target = '_blank';a.rel='noopener noreferrer';
     const img = document.createElement('img');
     img.className = 'asset'; img.loading = 'lazy';
     img.src = url; img.alt = alt;
@@ -238,10 +222,12 @@ function renderThread(conv, path, opts) {
     return a;
   };
 
-  const outputBlock = list => {
+  const referenced=new Set(path.flatMap(id=>Object.keys(conv.nodes[id]?.refs||{})));
+  const outputBlock = (list, user=false) => {
     const w = el('div', 'out');
     const anyImg = list.some(f => (f.mt || '').startsWith('image/'));
-    const lbl = el('div', 'lbl', anyImg ? '🖼 ChatGPT 產生的圖片' : '📤 ChatGPT 產生的檔案');
+    const lbl = el('div', 'lbl', user ? (anyImg ? '🖼 附加的圖片' : '📎 附加的檔案')
+      : anyImg ? '🖼 ChatGPT 產生的圖片' : '📤 ChatGPT 產生的檔案');
     if (list.every(f => f.approx)) {
       const tip = el('span', 'approx', '（位置依時間推定）');
       tip.title = '這個檔案的匯出資料只記到屬於哪個對話，沒記到屬於哪則訊息，'
@@ -256,8 +242,16 @@ function renderThread(conv, path, opts) {
         if (url) w.appendChild(imgLink(url, f.n || f.f));
         else chips.appendChild(missing('🖼 ' + (f.n || f.f)));
       } else if (url) {
+        if(/\.(?:html?|svg)$/i.test(f.n||'')&&!referenced.has(f.n)){
+          const wrap=el('div','att');
+          control(wrap,'預覽 '+f.n,async()=>{try{
+            const r=await fetch(url);if(!r.ok)throw Error();
+            wrap.replaceWith(preview(await r.text(),f.n));
+          }catch{wrap.textContent='讀取失敗'}});
+          w.append(wrap);
+        }
         const link = el('a', null, '📄 ' + (f.n || f.f));
-        link.href = url; link.target = '_blank';
+        link.href = url; link.target = '_blank';link.rel='noopener noreferrer';
         chips.appendChild(link);
       } else {
         chips.appendChild(missing('📄 ' + (f.n || f.f)));
@@ -267,6 +261,7 @@ function renderThread(conv, path, opts) {
     return w;
   };
 
+  let answerNumber=0;
   for (let i = 1; i < path.length; i++) {
     const id = path[i];
     const n = conv.nodes[id];
@@ -283,7 +278,8 @@ function renderThread(conv, path, opts) {
       const who = el('div', 'who');
       who.appendChild(el('span', null, n.m ? aName + ' · ' + n.m : aName));
       if (n.t) who.appendChild(el('span', null, fmtTime(n.t)));
-      if (hasBranch) who.appendChild(brSwitch(i, sibs, id));
+      if(opts.svc==='gemini' && isUser && n.missingAnswer)who.appendChild(el('span','no-answer','備份未含文字回覆'));
+    if (hasBranch) who.appendChild(brSwitch(i, sibs, id));
       box.appendChild(who);
       const body = el('div', 'body');
       body.appendChild(el('div', 'recap-inline', '💭 ' + (n.x || '已思考')));
@@ -293,12 +289,13 @@ function renderThread(conv, path, opts) {
       continue;
     }
     if (n.k === 'recap' && !hasBranch) {
-      frag.appendChild(el('div', 'recap', '💭 ' + (n.x || '已思考')));
+      const recap=el('div','recap',n.x||'已思考');recap.dataset.node=id;frag.append(recap);
       continue;
     }
     if (n.k === 'thoughts') {
       const det = document.createElement('details');
       det.className = 'think';
+      det.dataset.node=id;
       det.appendChild(el('summary', null, `💭 思考過程（${(n.th || []).length} 段）`));
       const tb = el('div', 'tb');
       tb.innerHTML = (n.th || []).map(t =>
@@ -315,19 +312,38 @@ function renderThread(conv, path, opts) {
       continue;
     }
 
+    const hasVisual = (n.hidden||n.r==='tool'||n.recipient) && (richMessage.detect(n.x||"")||/\ue200(?:visualize|genui|finance|chart)|```(?:html|svg)/i.test(n.x||'') || !!decodeVisual(n.x));
+    if(n.hidden && !hasVisual && !hasBranch && !(n.out?.length||n.img?.length||n.att?.length||n.visuals?.length||n.refs||n.tool?.length))continue;
+    if (!(n.out?.length||n.img?.length||n.att?.length||n.visuals?.length||n.refs||n.tool?.length) &&
+        ((n.hidden&&!hasVisual)||!n.r||n.r==='system'||n.r==='developer'||
+          (n.r==='tool'||n.recipient)&&!hasVisual)){
+      const wrapper=el('div','technical');wrapper.dataset.node=id;
+      if(hasBranch)wrapper.append(brSwitch(i,sibs,id));
+      if(n.r==='tool'&&n.x&&!n.hidden)wrapper.append(sourcePanel(n.x,'工具結果'));
+      frag.append(wrapper);continue;
+    }
     const isUser = n.r === 'user';
     const box = el('div', 'msg ' + (isUser ? 'user' : 'asst'));
     box.dataset.node = id;
     const who = el('div', 'who');
     who.appendChild(el('span', null, isUser ? uName : (n.m ? aName + ' · ' + n.m : aName)));
     if (n.t) who.appendChild(el('span', null, fmtTime(n.t)));
+    if(opts.svc==='gemini' && isUser && n.missingAnswer)who.appendChild(el('span','no-answer','備份未含文字回覆'));
     if (hasBranch) who.appendChild(brSwitch(i, sibs, id));
     box.appendChild(who);
 
     const body = el('div', 'body');
-    body.innerHTML = n.x ? md(n.x)
-      : (n.img || n.att || n.out ? '' : '<em style="color:var(--fg2)">（空白訊息）</em>');
-    if (opts.highlight) markIn(body, opts.highlight);
+    if(isUser)body.innerHTML=md(n.x);
+    else if(n.visuals?.length && (n.recipient||n.k==='code') && !decodeVisual(n.x) && !/\ue200/.test(n.x||'')){
+      renderVisualText(body,{...n,x:''});
+      if(n.x&&!n.hidden)body.append(sourcePanel(n.x,'工具原文'));
+    }
+    else{
+      try{renderVisualText(body,n)}
+      catch(e){console.warn('顯示原文',e);body.textContent=n.x||'';if(n.visuals)body.append(sourcePanel(n.visuals))}
+    }
+    if(!body.childNodes.length && !(n.img||n.att||n.out||n.tool||n.th))body.append(el('small','','（空白訊息）'));
+    if(opts.highlight)markIn(body,opts.highlight);
     if (n.th && n.th.length) body.insertBefore(thinkBlock(n.th, n), body.firstChild);
     if (n.tool && n.tool.length) body.appendChild(toolBlock(n.tool));
 
@@ -346,7 +362,7 @@ function renderThread(conv, path, opts) {
         const url = f.f && asset(f.f);
         if (url) {
           const link = el('a', null, '📎 ' + (f.n || f.f));
-          link.href = url; link.target = '_blank';
+          link.href = url; link.target = '_blank';link.rel='noopener noreferrer';
           a.appendChild(link);
         } else if (f.x) {
           // Claude 的匯出把附件的文字內容直接放在 json 裡，沒有原始檔案
@@ -365,8 +381,16 @@ function renderThread(conv, path, opts) {
       }
       body.appendChild(a);
     }
-    if (n.out && n.out.length) body.appendChild(outputBlock(n.out));
+    // library_files.json 也會列出使用者自己上傳的檔案，已經以圖片或附件顯示過的不要再畫一次
+    const shown = new Set([...(n.img || []), ...(n.att || [])].map(f => f.f).filter(Boolean));
+    const outs = (n.out || []).filter(f => !shown.has(f.f));
+    if (outs.length) body.appendChild(outputBlock(outs, isUser));
     box.appendChild(body);
+    if(isUser&&n.x?.trim())addAnswerTools(who,body,null,box);
+    if(!isUser&&n.r==='assistant'&&!n.hidden&&!n.recipient&&n.k!=='recap'&&(n.x?.trim()||body.querySelector('.plot,.ui-content,.ui-box,.ui-grid'))){
+      box.dataset.answer=String(++answerNumber);
+      addAnswerTools(who,body,answerNumber,box);
+    }
     frag.appendChild(box);
   }
   return frag;
@@ -374,121 +398,226 @@ function renderThread(conv, path, opts) {
 
 /* ===================== 繪製分支圖 ===================== */
 
-/* 用扁平清單畫，縮排靠 padding 而且有上限。
-   原本用巢狀 div，一層套一層的分岔會把文字欄壓到寬度歸零，只剩點點。
-
-   opts.pathOnly：只列出目前路徑，並在每個有多版本的訊息後面放一列
-   「⑂ 其他 N 個版本」，點開才展開。分岔多的對話（幾乎每則都重生成過）
-   用整棵樹翻不完，這個模式可以把上千列縮到跟對話一樣長。
-   opts.expanded：pathOnly 模式下已經展開的節點 id（Set）*/
-function renderTreeInto(container, conv, path, onPick, opts) {
-  opts = opts || {};
-  const active = new Set(path);
-  const MAX_INDENT = 8, STEP = 12;
-  const keepScroll = container.scrollTop;
-
-  const mainChild = kids => {
-    for (const k of kids) if (active.has(k)) return k;
-    return kids[kids.length - 1];
-  };
-
-  const label = n => n.k === 'thoughts' ? '（思考）'
-    : n.k === 'recap' ? '（已思考）'
-    : (firstLine(n.x, 48) || '（空白）');
-
-  const makeRow = (id, n, depth, opt) => {
-    opt = opt || {};
-    const row = el('div', 'tnode ' + (n.r === 'user' ? 'u' : n.r === 'assistant' ? 'a' : '')
-      + (active.has(id) ? ' active' : '') + (opt.cls ? ' ' + opt.cls : ''));
-    row.style.paddingLeft = Math.min(depth, MAX_INDENT) * STEP + 'px';
-    row.appendChild(el('span', 'dot'));
-    row.appendChild(el('span', 'tx', opt.text || label(n)));
-    const kids = n.c || [];
-    if (opt.fork == null ? kids.length > 1 : opt.fork) {
-      row.appendChild(el('span', 'fk', '⑂' + (opt.forkN || kids.length)));
-    }
-    row.onclick = opt.onClick || (() => onPick(id));
-    return row;
-  };
-
-  container.textContent = '';
-  const frag = document.createDocumentFragment();
-
-  if (opts.pathOnly) {
-    const expanded = opts.expanded || new Set();
-    let run = [];
-    const flushRun = () => {
-      if (!run.length) return;
-      if (run.length <= 3) {
-        for (const r of run) frag.appendChild(makeRow(r.id, r.n, 0));
-      } else {
-        const last = run[run.length - 1];
-        const row = el('div', 'tnode skip active');
-        row.appendChild(el('span', 'dot'));
-        row.appendChild(el('span', 'tx', `⋯ 中間 ${run.length} 則沒有其他版本 ⋯`));
-        row.onclick = () => onPick(last.id);
-        frag.appendChild(row);
-      }
-      run = [];
-    };
-
-    for (let i = 1; i < path.length; i++) {
-      const id = path[i];
-      const n = conv.nodes[id];
-      if (!n) continue;
-      const sibs = (conv.nodes[path[i - 1]] || {}).c || [];
-      if (sibs.length < 2) { run.push({ id, n }); continue; }
-
-      flushRun();
-      frag.appendChild(makeRow(id, n, 0));
-
-      const others = sibs.filter(k => k !== id);
-      const open = expanded.has(id);
-      const more = el('div', 'tnode alt' + (open ? ' open' : ''));
-      more.style.paddingLeft = STEP + 'px';
-      more.appendChild(el('span', 'dot'));
-      more.appendChild(el('span', 'tx',
-        (open ? '▾ ' : '▸ ') + `其他 ${others.length} 個版本`));
-      more.title = '點開看這則訊息的其他版本';
-      more.onclick = () => opts.onToggle && opts.onToggle(id);
-      frag.appendChild(more);
-
-      if (open) {
-        for (const k of others) {
-          const sn = conv.nodes[k];
-          if (!sn) continue;
-          frag.appendChild(makeRow(k, sn, 2, { cls: 'altitem' }));
-        }
-      }
-    }
-    flushRun();
-  } else {
-    // 整棵樹：前序走訪，只有非主線的分支才縮排
-    const rows = [];
-    const stack = [];
-    const pushKids = (kids, depth) => {
-      const main = kids.length > 1 ? mainChild(kids) : kids[0];
-      for (let i = kids.length - 1; i >= 0; i--) {
-        const k = kids[i];
-        stack.push([k, k === main ? depth : depth + 1]);
-      }
-    };
-    pushKids((conv.nodes[conv.root] || {}).c || [], 0);
-    while (stack.length) {
-      const [id, depth] = stack.pop();
-      const n = conv.nodes[id];
-      if (!n) continue;
-      rows.push({ id, n, depth });
-      pushKids(n.c || [], depth);
-    }
-    for (const r of rows) frag.appendChild(makeRow(r.id, r.n, r.depth));
+// One row per node, one lane per open alternative. Use iteration for long threads.
+function renderTreeInto(container,conv,path,onPick,opts={}){
+  const active=new Set(path),frag=document.createDocumentFragment(),keep=container.scrollTop;
+  const nodes=conv.nodes,stack=[],visited=new Set(),step=15;
+  const lane=d=>12+Math.min(d,6)*step;
+  function line(row,d,main,extra='',width){
+    const w=el('i','wire '+(main?'mainline ':'')+extra);w.style.left=lane(d)+'px';
+    if(width)w.style.width=width+'px';row.append(w);return w;
   }
-
-  container.appendChild(frag);
-  if (opts.recenter) {
-    const a = container.querySelector('.tnode.active');
-    if (a) a.scrollIntoView({ block: 'center' });
-  } else {
-    container.scrollTop = keepScroll;
+  function add(id,depth,rails,alt=false){
+    const n=nodes[id],kids=n.c||[],selected=active.has(id);
+    const row=el('button','tnode '+(n.r==='user'?'u':'a')+(selected?' active':'')+(opts.focus===id?' selected':''));
+    row.style.paddingLeft=lane(depth)-4+'px';row.dataset.node=id;
+    for(const [d,main] of rails)line(row,d,main);
+    const link=line(row,depth,selected);
+    if(alt){
+      link.style.top='50%';
+      line(row,depth-1,active.has(n.p),'elbow',step);
+    }else if(n.p===conv.root)link.style.top='50%';
+    if(!kids.length)link.style.bottom='50%';
+    const label=n.k==='thoughts'?'思考過程':firstLine(plainText(n.x),66)||n.tool?.[0]?.title||(n.out||n.img?'圖片或附件':n.visuals?'視覺化內容':'（空白）');
+    row.append(el('i','dot'),el('small','',n.r==='user'?'你':'AI'),el('span','tx',label));
+    row.title=label;
+    if(kids.length>1)row.append(el('span','fk',kids.length+' 版'));
+    else if(!kids.length)row.append(el('small','',selected?'目前結尾':'結局'));
+    row.onclick=()=>onPick(id);frag.append(row);
   }
+  function push(list,depth,rails){
+    if(!list.length)return;
+    const main=list.find(id=>active.has(id))||list[0];
+    stack.push([main,depth,rails,false]);
+    if(list.length>1){
+      const next=depth<6?[...rails,[depth,active.has(main)]]:rails;
+      for(let i=list.length-1;i>=0;i--)if(list[i]!==main)stack.push([list[i],depth+1,next,true]);
+    }
+  }
+  const visible=n=>n&&(n.r==='user'||n.r==='assistant'||n.out||n.refs||n.visuals||(n.c||[]).length>1)&&(!n.hidden||n.out||n.visuals||(n.c||[]).length>1);
+  if(opts.pathOnly){
+    for(const id of path.slice(1)){
+      const n=nodes[id];if(!n)continue;
+      const others=(nodes[n.p]?.c||[]).filter(k=>k!==id);
+      if(visible(n)||others.length)add(id,0,[]);
+      if(!others.length)continue;
+      const open=opts.expanded?.has(id);
+      const toggle=el('button','tnode alt',(open?'▾':'▸')+' 其他 '+others.length+' 個版本');
+      line(toggle,0,true);toggle.style.paddingLeft='28px';toggle.onclick=()=>opts.onToggle?.(id);frag.append(toggle);
+      if(open)for(const k of others)if(nodes[k])add(k,1,[[0,true]],true);
+    }
+  }else{
+    push(nodes[conv.root]?.c||[],0,[]);
+    while(stack.length){
+      const [id,d,rails,alt]=stack.pop(),n=nodes[id];
+      if(!n||visited.has(id))continue;
+      visited.add(id);
+      if(visible(n)||alt||(nodes[n.p]?.c||[]).length>1)add(id,d,rails,alt);
+      push(n.c||[],d,rails);
+    }
+  }
+  container.replaceChildren(frag);
+  container.scrollTop=keep;
+  if(opts.recenter){
+    const focus=container.querySelector('.selected')||container.querySelector('.active');
+    if(focus)focus.scrollIntoView({block:'nearest'});
+  }
+}
+
+// Compatibility for earlier Claude indexes. Only consume a full, matching thinking
+// block, ignoring differences in whitespace. Work on the in-memory copy.
+// Claude 匯出時，沒辦法轉成文字的區塊會留下一行「This block is not supported on your
+// current device yet.」（通常包在 ``` 裡）。舊版轉好的資料還留著它，開啟時順便拿掉。
+const CLAUDE_PLACEHOLDER=/(?:^|\n)[ \t]*(?:```[^\n]*\n)?[ \t]*This block is not supported on your current device yet\.?[ \t]*(?:\n[ \t]*```)?[ \t]*(?=\n|$)/gi;
+function stripPlaceholder(s){
+  if(typeof s!=='string'||!/not supported on your current device/i.test(s))return s;
+  return s.replace(CLAUDE_PLACEHOLDER,'').replace(/\n{3,}/g,'\n\n').trim();
+}
+function cleanClaude(conv){
+  for(const n of Object.values(conv.nodes)){
+    if(n.x)n.x=stripPlaceholder(n.x);
+    if(n.r!=='assistant'||!n.x||!n.th?.length)continue;
+    let body=n.x;
+    for(const t of n.th){
+      const thought=String(t.c||'').trim();
+      if(!thought)continue;
+      let head=body.trimStart(),wrapped=/^<(thinking|think|antThinking)>/i.exec(head);
+      if(wrapped)head=head.slice(wrapped[0].length).trimStart();
+      let i=0,j=0;
+      while(i<thought.length&&j<head.length){
+        if(/\s/u.test(thought[i])){i++;continue}
+        if(/\s/u.test(head[j])){j++;continue}
+        if(thought[i]!==head[j])break;
+        i++;j++;
+      }
+      if(i!==thought.length)continue;
+      if(!wrapped&&thought.length<12&&head[j]&&!/\s/.test(head[j]))continue;
+      let rest=head.slice(j).trimStart();
+      if(wrapped){
+        const end='</'+wrapped[1]+'>';
+        if(!rest.toLowerCase().startsWith(end.toLowerCase()))continue;
+        rest=rest.slice(end.length).trimStart();
+      }
+      body=rest;
+    }
+    n.x=body;
+  }
+  return conv;
+}
+
+// Extract only readable content, following the current state of rendered cards.
+// Separate text styles and paragraphs are shared by copying and PNG typesetting.
+function articleBlocks(root,visuals=false){
+  const blocks=[];
+  let runs=[],kind='p',depth=0;
+  function emit(){
+    while(runs.length&&!runs.at(-1).s.trim())runs.pop();
+    if(runs.length){
+      if(kind!=='pre')runs[0].s=runs[0].s.trimStart();
+      runs.at(-1).s=runs.at(-1).s.trimEnd();
+      if(runs.some(v=>v.s))blocks.push({kind,runs,depth});
+    }
+    runs=[];
+  }
+  function add(s,bold=false,italic=false){
+    if(!s)return;
+    const prev=runs.at(-1);
+    if(prev&&prev.bold===bold&&prev.italic===italic)prev.s+=s;
+    else runs.push({s,bold,italic});
+  }
+  const ignore='.think,.tools,.att,.viz,.raw,.recap-inline,.ui-clip,.ui-writing>header,.ui-cite,.ui-async,.ui-fallback,.ui-unknown>details,.ui-query,.ui-icon,.ui-missing,.ui-marker,svg,canvas,iframe,script,style,input,select,textarea,summary,[hidden]';
+  function walk(e,bold=false,italic=false){
+    if(e.nodeType===3){
+      const text=e.nodeValue||'';
+      if(kind!=='pre'&&!text.trim()&&/[\r\n]/.test(text))return;
+      add(kind==='pre'?text:text.replace(/[ \n\r\t]+/g,' '),bold,italic);
+      return;
+    }
+    if(e.nodeType!==1)return;
+    if(visuals&&e!==root&&!e.hidden){
+      if(e.matches('.tools')){
+        for(const card of e.querySelectorAll('.viz:has(.plot),.ui-content'))walk(card);
+        return;
+      }
+      if(e.matches('.ui-box,.ui-col,.ui-row,.ui-card,.ui-grid,.ui-list,.ui-dashboard,.ui-metric,.ui-callout,.ui-options,.ui-bubble,.ui-progress,.ui-drawing,.ui-photo,.ui-press,.ui-panel,.ui-tabs,.ui-writing,.ui-widget,.ui-ui,.ui-range,.ui-button,.ui-details') ||
+        (e.matches('.viz')&&e.querySelector('canvas.plot'))){
+        emit();blocks.push({kind:'visual',source:e,depth});return;
+      }
+    }
+    if(e.matches(ignore))return;
+    const tag=e.tagName;
+    if(tag==='BR'){add('\n');return}
+    if(tag==='IMG')return;
+    if(tag==='HR'||e.matches('.ui-rule')){emit();blocks.push({kind:'hr',runs:[],depth});return}
+    if(tag==='TABLE'){
+      emit();
+      const rows=Array.from(e.rows, row=>Array.from(row.cells,cell=>articleText(articleBlocks(cell)).replace(/\n+/g,' ')));
+      if(rows.length)blocks.push({kind:'table',rows,head:!!e.querySelector('th,thead'),depth});
+      return;
+    }
+    if(e.matches('.ui-options')&&e.querySelector('[aria-pressed="true"]')){
+      emit();add(e.querySelector('[aria-pressed="true"]').textContent.trim(),true);emit();return;
+    }
+    const block=/^(P|DIV|PRE|SECTION|ARTICLE|BLOCKQUOTE|H[1-6]|LI|UL|OL|BUTTON|FIGCAPTION|ASIDE)$/.test(tag);
+    const saved=kind;
+    if(block)emit();
+    if(/^H[1-6]$/.test(tag)||e.matches('.ui-heading,.ui-title'))kind=tag==='H1'?'h1':'h2';
+    if(tag==='PRE')kind='pre';
+    if(tag==='BLOCKQUOTE')kind='quote';
+    const li=tag==='LI'||e.matches('.ui-li');
+    const first=blocks.length;
+    if(li)depth++;
+    for(const child of e.childNodes)walk(child,bold||tag==='STRONG'||tag==='B',italic||tag==='EM'||tag==='I');
+    if(block)emit();
+    if(li){
+      depth--;
+      const b=blocks[first],p=e.parentElement;
+      if(b?.runs?.length){
+        const numbered=p.tagName==='OL'||p.dataset.marker==='number';
+        const idx=numbered?Array.from(p.children).indexOf(e)+(p.start||1):0;
+        b.runs.unshift({s:numbered?idx+'. ':'• '});
+      }
+    }
+    kind=saved;
+  }
+  walk(root);emit();
+  while(blocks[0]?.kind==='hr')blocks.shift();
+  while(blocks.at(-1)?.kind==='hr')blocks.pop();
+  return blocks;
+}
+function articleText(blocks){
+  return blocks.map(b=>b.kind==='hr'?'——':b.kind==='table'?b.rows.map(r=>r.join('\t')).join('\n'):b.runs.map(r=>r.s).join('')).join('\n\n').trim();
+}
+async function copyAnswer(btn,body){
+  const text=articleText(articleBlocks(body));
+  let status='沒有可複製的文字';
+  if(text){
+    try{await navigator.clipboard.writeText(text);status='已複製'}
+    catch{
+      const input=el('textarea');input.value=text;input.style.cssText='position:fixed;top:0;left:0;opacity:0';
+      document.body.append(input);input.select();
+      let ok=false;
+      try{ok=document.execCommand('copy')}catch{}
+      input.remove();
+      if(ok)status='已複製';
+      else{
+        const d=el('dialog','manual-copy'),a=el('textarea'),close=el('button','','完成');
+        a.value=text;a.readOnly=true;close.onclick=()=>d.close();d.onclose=()=>d.remove();
+        d.append('請按 Ctrl+C 複製選取的文字',a,close);document.body.append(d);d.showModal();a.select();status='手動複製';
+      }
+    }
+  }
+  btn.querySelector('span').textContent=status;
+  clearTimeout(btn.resetLabel);
+  btn.resetLabel=setTimeout(()=>btn.querySelector('span').textContent='複製',1800);
+}
+function addAnswerTools(who,body,no,box){
+  const btn=el('button','copy-answer');
+  btn.type='button';btn.title=no===null?'複製這則提問':'複製這則回覆的正文';
+  btn.setAttribute('aria-label',no===null?'複製這則使用者訊息':'複製第'+no+'則 AI 回覆');
+  btn.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg><span>複製</span>';
+  btn.onclick=()=>copyAnswer(btn,body);
+  if(no!==null)who.append(el('span','answer-number','#'+no));
+  const foot=el('div','answer-foot');
+  foot.append(btn);box.append(foot);
 }

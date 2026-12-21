@@ -4,7 +4,7 @@
 從匯出資料夾根目錄提供檔案，所以 file-XXXX.dat 附件可以直接被網頁讀到。
 .dat 檔會依檔頭判斷真正的類型（png/jpeg/pdf/...），讓圖片能正常顯示。
 """
-import http.server, socketserver, os, sys, json, webbrowser, threading
+import io, codecs, http.server, socketserver, os, sys, json, webbrowser, threading
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
@@ -40,6 +40,41 @@ MAGIC = [
 ]
 
 
+def storage_usage():
+    """Return file lengths only. Do not inspect file contents, follow links or delete files."""
+    import importer
+    def linked(p):
+        return os.path.islink(p) or getattr(os.path, "isjunction", lambda _: False)(p)
+    def broken(err):
+        raise err
+    def tree(folder):
+        if linked(folder):
+            return None
+        total = 0
+        try:
+            for base, dirs, files in os.walk(folder, onerror=broken):
+                dirs[:] = [d for d in dirs if not linked(os.path.join(base, d))]
+                for f in files:
+                    p = os.path.join(base, f)
+                    if not linked(p) and os.path.isfile(p):
+                        total += os.path.getsize(p)
+        except OSError:
+            return None
+        return total
+    try:
+        record = importer._load_record()
+        archives = 0
+        for f in os.listdir(paths.app_dir()):
+            p = os.path.join(paths.app_dir(), f)
+            if f.lower().endswith(".zip") and not linked(p) and os.path.isfile(p) and importer._key(p) in record:
+                archives += os.path.getsize(p)
+    except (OSError, TypeError):
+        archives = None
+    return {"index": tree(paths.data_dir(create=False)),
+            "export": None if paths.is_legacy_layout() else tree(ROOT),
+            "archives": archives}
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     # HTTP/1.1 會保持連線，閒置的連線不設 timeout 會一直佔著執行緒
@@ -57,10 +92,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         /<其他>                    -> ROOT           （匯出檔與附件）
         """
         clean = path.split("?", 1)[0].split("#", 1)[0]
+        if clean == "/_viewer/guide.html":
+            return os.path.join(ASSETS if paths.is_frozen() else paths.app_dir(), "使用說明.html")
         if clean.startswith("/_viewer/"):
             rel = clean[len("/_viewer/"):]
             safe = []
             for part in rel.split("/"):
+                if ":" in part or "\\" in part:
+                    return os.path.join(ASSETS, "index.html")
                 if part in ("", ".", "..") or os.sep in part or (os.altsep and os.altsep in part):
                     continue
                 safe.append(part)
@@ -77,17 +116,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
     def guess_type(self, path):
+        if path.lower().endswith(".js"):
+            return "text/javascript; charset=utf-8"
+        if path.lower().endswith(".css"):
+            return "text/css; charset=utf-8"
         if path.lower().endswith(".dat"):
             try:
                 with open(path, "rb") as fh:
-                    head = fh.read(16)
+                    head = fh.read(4096)
                 for sig, mime in MAGIC:
                     if head.startswith(sig):
                         if mime == "image/webp" and head[8:12] != b"WEBP":
                             continue
                         return mime
-                head.decode("utf-8")
-                return "text/plain; charset=utf-8"
+                # 只讀檔頭時，最後一個中文字可能被切成一半，用遞增解碼器忽略結尾不完整的字；
+                # 中間出現 NUL 或不合法的位元組才當成二進位檔
+                if b"\x00" not in head:
+                    codecs.getincrementaldecoder("utf-8")().decode(head, final=False)
+                    return "text/plain; charset=utf-8"
             except Exception:
                 pass
             return "application/octet-stream"
@@ -108,6 +154,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         存成檔案而不是只放在瀏覽器 localStorage，這樣換連接埠、
         清瀏覽器資料、甚至日後重新匯出備份都不會弄丟。
         """
+        port = self.server.server_address[1]
+        if self.headers.get("Origin") not in ("http://127.0.0.1:%d"%port,"http://localhost:%d"%port) or self.headers.get_content_type()!="application/json":
+            self.send_error(403)
+            return
         target = self.WRITABLE.get(self.path.split("?")[0])
         if not target:
             self.send_error(404)
@@ -127,12 +177,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             else:
                 clean = data
             path = os.path.join(paths.work_dir(), target)
-            tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(clean, fh, ensure_ascii=False, indent=2)
-            os.replace(tmp, path)
+            paths.write_json(path, clean)
         except Exception as e:
-            self.send_error(400, str(e))
+            self.send_error(400, "Invalid request or write failed")
             return
         body = json.dumps({"ok": True, "n": len(clean)}).encode("utf-8")
         self.send_response(200)
@@ -142,20 +189,62 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def end_headers(self):
-        # 改過的 js/css/資料要馬上生效，不然瀏覽器會拿舊的快取。
-        # no-cache 是「每次回來驗證」，沒改的檔案照樣回 304，不會變慢。
         p = self.path.split("?")[0].lower()
-        if not p.endswith(".dat"):
-            self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options","DENY")
+        if p not in ("/_viewer/", "/_viewer/index.html","/_viewer/files.html","/_viewer/knowledge.html"):
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
         super().end_headers()
+
+    def list_directory(self, path):
+        self.send_error(403)
+
+    def send_head(self):
+        if self.headers.get("Host") not in ("127.0.0.1:%d"%self.server.server_address[1], "localhost:%d"%self.server.server_address[1]):
+            self.send_error(403)
+            return
+        clean = self.path.split("?")[0]
+        # 還沒存過設定時回傳空物件，不要讓瀏覽器主控台每次開啟都出現 404
+        if clean in ("/_viewer/settings.json", "/_viewer/project-names.json"):
+            if not os.path.exists(os.path.join(WORK, clean.rsplit("/", 1)[1])):
+                body = b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return io.BytesIO(body)
+        if clean == "/_viewer/api/storage":
+            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                self.send_error(403)
+                return
+            body = json.dumps(storage_usage()).encode("ascii")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return io.BytesIO(body)
+        if "If-Modified-Since" in self.headers:
+            del self.headers["If-Modified-Since"]
+        return super().send_head()
 
     def log_message(self, fmt, *args):
         pass
 
 
 class Server(socketserver.ThreadingTCPServer):
-    allow_reuse_address = True
+    # Windows 的 SO_REUSEADDR 允許兩個程式綁同一個連接埠：重複開啟 exe 時
+    # 第二個不會收到「被佔用」，而是和第一個搶同一個埠，網頁會隨機連到其中一個。
+    # 所以 Windows 改用 SO_EXCLUSIVEADDRUSE，其他平台維持 SO_REUSEADDR。
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
+
+    def server_bind(self):
+        import socket
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def serve(port=PORT, open_browser=True):

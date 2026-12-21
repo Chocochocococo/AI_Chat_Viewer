@@ -31,6 +31,11 @@ import os, sys, glob
 IMPORTS = "_imports"
 
 
+def safe_id(value):
+    return (isinstance(value, str) and 0 < len(value) < 200 and
+            all(c.isalnum() or c in "_-." for c in value) and value not in (".", "..", "__proto__", "constructor", "prototype"))
+
+
 def is_frozen():
     return bool(getattr(sys, "frozen", False))
 
@@ -48,8 +53,17 @@ def app_dir():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _single_gpt(d):
+    p = os.path.join(d, 'conversations.json')
+    if os.path.isfile(p):
+        with open(p, encoding='utf-8-sig', errors='replace') as f:
+            head = f.read(65536)
+        return '"mapping"' in head and '"chat_messages"' not in head
+    return False
+
+
 def _has_conv(d):
-    return bool(glob.glob(os.path.join(d, "conversations-*.json")))
+    return _single_gpt(d) or bool(glob.glob(os.path.join(glob.escape(d), "conversations-*.json")))
 
 
 def _has_claude(d):
@@ -59,7 +73,7 @@ def _has_claude(d):
         return False
     try:
         with open(p, encoding="utf-8") as fh:
-            head = fh.read(4000)
+            head = fh.read(65536)
         return '"chat_messages"' in head or '"parent_message_uuid"' in head
     except Exception:
         return False
@@ -73,11 +87,44 @@ def claude_sources():
         p = os.path.join(d, "conversations.json")
         if _has_claude(d) and p not in out:
             out.append(p)
-    for d in sorted(glob.glob(os.path.join(export_dir(), IMPORTS, "*"))):
+    for d in sorted(glob.glob(os.path.join(glob.escape(export_dir()), IMPORTS, "*"))):
         p = os.path.join(d, "conversations.json")
-        if os.path.exists(p) and p not in out:
+        if _has_claude(d) and p not in out:
             out.append(p)
     return out
+
+
+def claude_code_dirs():
+    """匯入的 Claude Code 紀錄（claude_code_cloud-*.zip），由舊到新。"""
+    out = []
+    for d in sorted(glob.glob(os.path.join(glob.escape(imports_dir()), "*")), key=os.path.basename):
+        if "-claude" in os.path.basename(d) and os.path.isdir(os.path.join(d, "claude_code")):
+            out.append(os.path.join(d, "claude_code"))
+    return out
+
+
+def claude_project_dirs():
+    """放有 Claude 專案的資料夾，由舊到新。
+
+    舊版匯出的專案和 conversations.json 在同一個資料夾；新版把專案拆成
+    projects-000.zip，匯入後是一個只有 projects/ 的 *-claude 資料夾。兩種都算。"""
+    imports = os.path.normcase(os.path.abspath(imports_dir()))
+    def in_imports(d):
+        return os.path.normcase(os.path.abspath(os.path.dirname(d))) == imports
+    dirs = [os.path.dirname(p) for p in claude_sources()]
+    legacy = [d for d in dirs if not in_imports(d)]
+    stamped = {d for d in dirs if in_imports(d)}
+    for d in glob.glob(os.path.join(glob.escape(imports_dir()), "*")):
+        if "-claude" in os.path.basename(d) and (
+                os.path.isdir(os.path.join(d, "projects"))
+                or os.path.isfile(os.path.join(d, "projects.json"))):
+            stamped.add(d)
+    return legacy + sorted(stamped, key=os.path.basename)
+
+
+def gemini_sources():
+    pattern = os.path.join(glob.escape(imports_dir()), "*", "gemini-activity-*.*")
+    return sorted(f for f in glob.glob(pattern) if f.endswith((".json", ".html")))
 
 
 def services_present():
@@ -85,21 +132,23 @@ def services_present():
     out = []
     if conversation_sources():
         out.append("chatgpt")
-    if claude_sources():
+    if claude_project_dirs() or claude_code_dirs():
         out.append("claude")
+    if gemini_sources():
+        out.append("gemini")
     return out
 
 
 def service():
-    """單一來源時回傳那一家；兩家都有時回傳 'both'。"""
+    """單一來源時回傳那一家；有多家時回傳 'both'。"""
     svcs = services_present()
     if len(svcs) > 1:
         return "both"
-    return svcs[0] if svcs else "chatgpt"
+    return svcs[0] if svcs else "empty"
 
 
 def _has_imports(d):
-    return bool(glob.glob(os.path.join(d, IMPORTS, "*", "conversations-*.json")))
+    return bool(glob.glob(os.path.join(glob.escape(d), IMPORTS, "*", "conversations-*.json")))
 
 
 def is_legacy_layout():
@@ -135,9 +184,12 @@ def conversation_sources():
     轉檔時後面的會蓋掉前面的，所以同一個對話會留下最新那一版。
     """
     exp = export_dir()
-    out = sorted(glob.glob(os.path.join(exp, "conversations-*.json")))   # 舊版擺法
-    for d in sorted(glob.glob(os.path.join(exp, IMPORTS, "*"))):         # 時間戳排序
-        out += sorted(glob.glob(os.path.join(d, "conversations-*.json")))
+    out = sorted(glob.glob(os.path.join(glob.escape(exp), "conversations-*.json")))   # 舊版擺法
+    for d in [exp] + sorted(glob.glob(os.path.join(glob.escape(exp), IMPORTS, "*"))):
+        if d != exp:
+            out += sorted(glob.glob(os.path.join(glob.escape(d), "conversations-*.json")))
+        if _single_gpt(d):
+            out.append(os.path.join(d, "conversations.json"))
     return out
 
 
@@ -147,8 +199,8 @@ def latest_import():
     只看含 conversations-*.json 的資料夾 —— 混放時 Claude 的匯入資料夾
     可能排在後面，拿它當「最新」會把整批 ChatGPT 對話誤標成「舊備份」。
     """
-    ds = [d for d in sorted(glob.glob(os.path.join(export_dir(), IMPORTS, "*")))
-          if glob.glob(os.path.join(d, "conversations-*.json"))]
+    ds = [d for d in sorted(glob.glob(os.path.join(glob.escape(export_dir()), IMPORTS, "*")))
+          if _has_conv(d)]
     return os.path.basename(ds[-1]) if ds else ""
 
 
@@ -159,15 +211,15 @@ def current_imports():
     三個轉檔程式都用同一個函式，避免各寫各的而對不上、每次都重轉。
     """
     if is_legacy_layout():
-        return {""}
+        return {""} | {os.path.basename(os.path.dirname(f)) for f in gemini_sources()}
     return {os.path.basename(d)
-            for d in glob.glob(os.path.join(imports_dir(), "*")) if os.path.isdir(d)}
+            for d in glob.glob(os.path.join(glob.escape(imports_dir()), "*")) if os.path.isdir(d)}
 
 
 def meta_file(name):
     """library_files.json 之類的：優先用最新一次匯入的，再退回 export/ 根目錄。"""
     exp = export_dir()
-    for d in sorted(glob.glob(os.path.join(exp, IMPORTS, "*")), reverse=True):
+    for d in sorted(glob.glob(os.path.join(glob.escape(exp), IMPORTS, "*")), reverse=True):
         p = os.path.join(d, name)
         if os.path.exists(p):
             return p
@@ -211,10 +263,24 @@ def has_data():
 
 
 def describe():
-    svc = service()
-    n = len(conversation_sources()) + len(claude_sources())
+    svc = " + ".join(dict(chatgpt="ChatGPT", claude="Claude", gemini="Gemini")[s] for s in services_present()) or "尚未匯入"
+    n = len(conversation_sources()) + len(claude_sources()) + len(gemini_sources())
     return ("模式：%s／%s／%s 備份\n  資料夾：%s\n  匯出檔：%s（%d 個對話檔）\n  產生的資料：%s"
             % ("exe" if is_frozen() else "python 腳本",
                "舊版擺法" if is_legacy_layout() else "自帶資料夾",
-               {"claude": "Claude", "both": "ChatGPT + Claude"}.get(svc, "ChatGPT"),
+               svc,
                app_dir(), export_dir(), n, data_dir(create=False)))
+
+
+def write_json(path, value):
+    """每次寫入使用獨立的暫存檔，避免不同分頁互相覆蓋寫到一半的 JSON。"""
+    import tempfile, json
+    f = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(path),
+                                    prefix=".save-", delete=False)
+    try:
+        with f:
+            json.dump(value, f, ensure_ascii=False, indent=2)
+        os.replace(f.name, path)
+    finally:
+        if os.path.exists(f.name):
+            os.unlink(f.name)

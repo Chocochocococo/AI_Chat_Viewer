@@ -1,168 +1,78 @@
-# AI 對話備份檢視器
+# AI 備份檢視器 v1.4.3 技術說明
 
-瀏覽 ChatGPT 與 Claude 匯出備份的本機網頁工具。重點是看得到每則訊息的所有分支——你重新生成過的回覆、編輯過的提問，官方的 `chat.html` 都不會顯示，Claude 的匯出更是完全沒附檢視工具。
+使用方式、升級與預覽限制請先讀上層的「使用說明.html」或「使用說明.md」。
 
-純本機執行，不連外網，資料不會離開這台電腦。
+本版保留 v1.1 本機伺服器與資料目錄，新增單檔 ChatGPT conversations.json 辨識、視覺化資料、閱讀設定、分支路徑及整合資料頁。v1.2 可直接沿用既有索引，更早版本請先閱讀升級說明。只複製新版前端至舊版 exe 旁邊不會更新 exe 內建的資源。
 
-## 使用方式
+## v1.4.3 維護筆記
 
-開一個資料夾，把 `AI備份檢視器.exe` 和下載的備份 zip 丟進去，雙擊 exe。不用自己解壓縮。
+- settings.json 的 titles 以平台與對話 ID 組合成鍵，僅在顯示及匯出時套用。請勿提交個人設定、索引或備份。
+- AI-Viewer.svg 為向量圖示，AI-Viewer.ico 含 16、24、32、48、64、128、256 像素，build-exe.py 以它作為 Windows 程式圖示。
+- claude_items.py 從對話和 Claude Code 整理檔案。若僅有專案或成品，索引會帶 library_only 標記。
 
-```
-任意資料夾/
-  AI備份檢視器.exe
-  某某備份.zip          ← 丟進來就會自動匯入（解完可移走）
-  export/               ← 自動解出來的匯出檔
-  _viewer/              ← 程式碼、data/、設定
-```
+## v1.4.2 維護筆記
 
-- 第一次會轉檔（約 1～3 分鐘），完成後自動開瀏覽器
-- 之後每次開啟直接進畫面，不會重新轉檔；只有放入新的備份 zip 時才會重轉
-- 整個資料夾可以直接壓縮帶走
-- 用 Python 跑：Windows 雙擊 `_viewer\啟動檢視器.cmd`，Mac / Linux 執行 `sh start.sh`，或 `python launch.py`
-- 已解壓好的匯出資料夾也支援：把 `_viewer` 放進去（和 `conversations*.json` 同一層）
+- gemini_build.gallery_index 以本機附件與對話節點建立 data/gemini-files.json。v1.4.1 可直接建立檔案庫，不用重建整份對話。
+- 在標準 Takeout 活動目錄或解壓的 Gemini Apps 目錄中，額外取得符合 Takeout 檔名與格式的圖片和文字檔。沒有明確來源的檔案只列在檔案庫，保留原始檔名供下載。同名同大小的跨批次檔案依內容去重。
+- core.js 計算標題的概略寬度，style.css 依閱讀區可用空間調整字級。components.js 以受限的求值器處理 split、slice 和成員搜尋。
 
-## 支援的備份
+## v1.4.1 維護筆記
 
-| | ChatGPT | Claude |
-|---|---|---|
-| 來源檔 | `conversations-*.json` | `conversations.json` |
-| 分支 | 支援 | 支援 |
-| 圖片 / 附件 | 有實體檔案 | 匯出檔沒有檔案本體 |
-| 專案 | 只有 id，名稱要自己補 | 有名稱，但對不上對話 |
-| 專案知識庫 | 無 | 有，含完整原文 |
+- Gemini 可從原始 ZIP、活動 JSON 或解壓後的 Takeout 目錄匯入。單檔模式依內容指紋判定變動。若同筆問答有多份來源，合併可用的附件。
+- 只讀取活動檔明確列出且在同一目錄的圖片和文字附件，匯入時使用產生的檔名。獨立放在主目錄的 JSON 不會帶入其他檔案。
+- 原有 Gemini 索引會在完整來源可用時重新建立一次。活動事件以對話連結、時間與問答內容分組，排除評分等非對話活動。
+- components.js 新增中文物件欄位、變數及可選串連的方括號索引。視覺化元件的資料仍由限制運算範圍的解析器處理。
 
-兩家的 zip 可以放在同一個資料夾，會合併成一份清單，側欄可切換只看某一家。全文搜尋一次搜完兩家，助理名稱與匯出格式跟著每個對話自己的來源走。
+## v1.4.0 維護筆記
 
-## 多份備份
+- 無資料時 importer.auto_import 建立空白索引，讓使用者先閱讀備份教學。收到可識別的 ZIP 後重建。首頁與側欄寬度由 app.js 管理，sidebarWidth 寫入 settings.json。
+- gemini_build.py 讀取 Takeout 的 Gemini 活動 JSON 和部分 HTML。以對話識別碼或官方對話網址分組，沒有識別碼的問答逐筆獨立。不展開其他服務的檔案。
+- 新增來源時請同步更新 build_all、build-exe 和 make-share-zip。請用空白資料夾測試，再測已有索引的升級與混合匯入。
 
-同一個資料夾丟入多份備份 zip（不論新舊、不論哪一家）都可以：
+## v1.3.4 維護筆記
 
-- 依對話 id 去重，保留 `update_time` 最新的那版
-- 只存在於舊備份的對話會保留下來，並標示「舊備份」
-- 附件取所有備份的聯集，越留越完整
-- 匯入過的 zip 記在 `_viewer/imported.json`，不會重複解
+- components.js 可讀取 Chart 的 content 物件和 JSON 字串。visual.js 在不截斷資料的前提下採用 yAxisMin 和 yAxisMax。
+- 試算卡片支援 Number、String、單參數格式化函式、物件展開，以及 map 和 reduce 的運算式回呼。讀取器限制迭代次數、運算深度與字串長度。無法辨識時可展開檢查原文。
+- 只使用原始碼也能啟動。在主目錄執行 `python _viewer/launch.py`，或在 Windows 雙擊 `_viewer/啟動檢視器.cmd`。請將備份放在主目錄，切勿提交個人資料。
 
-## 功能
+## v1.3.3 維護筆記
 
-分支
+- 請從 launch.py 啟動。build_all.py 先在 _viewer 內建立暫存索引，通過檢查再替換 data。單獨執行 build.py 或 claude_build.py 會跳過此保護。暫存索引需要額外磁碟空間。
+- 本版 Windows 執行檔沿用 fix-4 的 PyInstaller 啟動程式和 Python 3.14 執行環境，更新應用模組與前端資源。Windows 原生重建時，請連同上層的使用說明.html 一起保留。
+- 全文搜尋保留每段前兩個摘要，命中結果依清單選定的排序方式排列。PNG 預覽和下載使用各自的分段索引，繪製時保留原先的圖層順序。
 
-- 訊息上方的 `‹ 2/3 ›` 切換版本，切到非預設版本時變橘色
-- 右上角「分支圖」看整棵樹，`⑂3` 表示分岔點，點任一節點跳到經過它的路徑
-- 節點多時自動勾「只看目前路徑」，有多版本的訊息可點開「▸ 其他 N 個版本」
-- 切換分支後畫面停在原位，不會跳走
+## 專案結構
 
-搜尋
+- launch.py、paths.py、importer.py 負責啟動、識別來源和解壓縮。每批原始對話放在 export/_imports，圖片和附件通常放在 export。請保留原始 ZIP，作為重建索引的來源。
+- build.py 處理 ChatGPT 的分片或單一 JSON。視覺化欄位存放在節點的 visuals，依名稱找到的檔案內容放在 refs。只讀取匯出內容，不會執行備份內的 Python 或 shell。
+- claude_build.py 處理 Claude 的 chat_messages、部分工具內容與 projects 資料夾。缺少目前節點時，依時間與順序推定分支。沒有實體附件時只能使用匯出檔中的純文字。
+- build_all.py 合併多個來源。_viewer/data 下有 index.json、conv、ft、files.json、groups.json 及可能的 knowledge.json、kdoc。原始附件仍從 export 讀取。避免在只有索引而缺原始 JSON 的狀態下重建。
+- serve.py 使用 Python 標準函式庫，預設從 8777 開始尋找空閒埠。可在命令列執行 python launch.py 8888 指定起始埠。
+- index.html、app.js、style.css 提供主介面。files.html 為整合資料頁，knowledge.html 保留舊連結。
+- core.js、components.js 和 visual.js 共用於主畫面和 export-template.html 的單檔匯出。Markdown 使用本地 Marked，圖示取自 Lucide，放在 icons.js，用到時才載入；單檔匯出只內嵌用到的圖示。授權見 LICENSES.md。
+- settings.json 儲存外觀與顯示名稱，project-names.json 儲存專案名稱，imported.json 記錄已處理的 ZIP。
 
-- 直接打字搜標題；按 Enter 或「全文」搜所有訊息內容
-- 全文搜尋涵蓋所有分支，點結果會切到含關鍵字的那條分支並標記
+## Windows 重新建置
 
-匯出
+在 Windows 的 _viewer 資料夾中執行以下命令。執行成品無須另裝 Python。
 
-| 格式 | 內容 |
-|---|---|
-| HTML | 單一對話存成獨立檔案，含整棵分支樹，圖片內嵌，可單獨帶走 |
-| Markdown | 目前顯示的那條路徑 |
-| JSONL | SillyTavern 格式，多版本收成 swipes，`swipe_id` 指向目前這版 |
+    python -m pip install pyinstaller
+    python build-exe.py
 
-顯示名稱
+產出 dist/AI備份檢視器.exe。原始碼或介面修改後須重新打包，使用 Python 版則可直接重啟。
 
-- 「✎ 名稱」可把「你 / ChatGPT」換成自訂名字，只改顯示與匯出，原始文本不動
-- 每個對話各記一組，也可設為所有對話的預設
-- 存在 `_viewer/settings.json`，重開程式或清瀏覽器資料都不會不見
+## 產生乾淨的分享包
 
-檔案
+    python make-share-zip.py
 
-- GPT檔案庫：ChatGPT 備份裡的所有檔案，可依類型篩選、連回來源對話
-- Claude專案知識庫：專案上傳的檔案，完整原文可展開，可搜檔名與內容
-- 兩頁的頂端列都釘住，捲到哪都能用搜尋與篩選
-- 側欄只顯示這份備份實際有的入口
+使用程式檔白名單，若 dist 內有建好的 exe 會一併加入。請勿直接壓縮已使用過的資料夾分享，因為裡面可能有對話與附件。
 
-其他
+components.js 先辨識對話中的宣告式版面，將允許的元件、顏色、尺寸與樣板輸出成內嵌版面，其他文字由 Marked 處理。支援基本資料、欄位存取、比較、四則運算和條件式，不支援執行任意函式。內含 Lucide 圖示，授權見 LICENSES.md。
 
-- 側欄可收合（左上角 « 或 Ctrl+B），視窗小於 900px 時預設收起，狀態會記住
-- 思考過程、Claude 的 Artifact 與工具呼叫收在可展開區塊
-- 深色 / 淺色跟隨系統
-- 快捷鍵：`/` 搜尋、`Ctrl+B` 收合側欄、`Esc` 關分支圖
+v1.2.2 支援部分宣告式互動。狀態在每段回應內獨立保存。使用白名單處理算式與設定值，不執行輸入的 JavaScript。GET /_viewer/api/storage 僅回傳檔案大小統計。瀏覽器回應均送出 private, no-store。
 
-## 匯出檔的已知缺漏
+v1.3.0 在 core.js 共用正文擷取和複製。app.js 依目前分支的畫面順序編號，使用 Canvas 排版長圖，超長輸出採用 CompressionStream 串流 PNG。個人星號狀態以服務和對話 ID 作為鍵，保存在 settings.json 的 stars 欄位。
 
-ChatGPT
+v1.3.1 在 app.js 使用選取的回覆建立離屏排版，以 DOM Range 取得行內文字位置，再用 Canvas 畫出背景、文字、圖示和原生圖表。依設定將圖文按順序合併成一張圖，不讀取獨立預覽框內容。複製鍵由 core.js 放在正文後方，單檔 HTML 也會套用。
 
-- 產生的圖片不在對話檔裡，記在 `library_files.json`，本工具會接回對應訊息（官方 `chat.html` 不顯示）
-- 附件不齊全，找不到檔案的顯示成灰色虛線標籤
-- 專案沒有名稱，只有 id。自己命名後存進 `project-names.json`，id 不隨匯出改變，重新匯出後會自動接回
-
-Claude
-
-- 沒有任何檔案本體。附件只有抽出的純文字，`files` 只有檔名
-- 專案與對話之間沒有關聯欄位，無法分類
-- 沒有 `current_node`，使用中的分支以時間最新的葉節點推定
-
-共通
-
-- 數學公式維持原文顯示，沒有排版成數學符號
-
-## 轉檔後原始檔還要留著嗎
-
-轉檔只把文字寫進 `data/`，圖片和附件每次顯示都是即時從 `export/` 讀。
-
-| 檔案 | 是否要留 |
-|---|---|
-| `file-*` / `file_*` | 要，全部的圖片和附件 |
-| `_viewer/data/` | 要 |
-| `conversations*.json`、`library_files.json` | 看的時候不用，重新轉檔要用 |
-| `chat.html` | 用不到，可刪 |
-| 匯入完的 zip | 可移到別處封存 |
-
-刪掉來源 json 後檢視器照樣能開，但無法重新轉檔。
-
-## 分享給別人
-
-```bash
-python make-share-zip.py
-```
-
-在上層資料夾產生 `ai-chat-viewer-<日期>.zip`。白名單只收程式碼，不會放進 `data/`、`project-names.json`、`settings.json`，打包完會再掃一次確認。
-
-不要直接壓縮整個 `_viewer` 資料夾，`data/` 在裡面，等於把聊天紀錄送出去。
-
-打包成 exe：
-
-```bash
-python -m pip install pyinstaller
-python build-exe.py
-```
-
-產出 `dist/AI備份檢視器.exe`（約 8 MB）。前端檔案打包在 exe 內部，`data/` 寫在 exe 旁邊，所以 exe 版和 Python 版共用同一份資料。
-
-## 檔案結構
-
-```
-_viewer/
-  啟動檢視器.cmd   Windows 一鍵啟動（純 ASCII，中文訊息交給 launch.py 印）
-  start.sh         Mac / Linux 啟動
-  launch.py        匯入 zip → 需要時轉檔 → 開伺服器
-  paths.py         路徑解析（Python/exe 兩種執行方式、兩種資料夾擺法）
-  importer.py      把備份 zip 解進 export/
-  build.py         轉 ChatGPT 的備份
-  claude_build.py  轉 Claude 的備份
-  build_all.py     判斷有哪幾家，必要時合併
-  serve.py         本機伺服器
-  index.html       主畫面
-  files.html       GPT檔案庫
-  knowledge.html   Claude專案知識庫
-  core.js          Markdown、樹走訪、訊息與分支圖（主畫面與匯出單檔共用）
-  app.js           主畫面邏輯
-  export-template.html  匯出單檔 HTML 的模板
-  style.css
-  build-exe.py     打包成單一 exe
-  make-share-zip.py 打包可分享的版本
-  project-names.json  專案名稱，不要刪
-  settings.json    顯示名稱等設定
-  data/            轉出來的資料，可刪除後重建
-```
-
-## 改了程式卻沒生效
-
-`index.html` 引用 js / css 時帶了版本參數（`core.js?v=…`），改完程式要一起換掉版本字串，瀏覽器才會重抓。`serve.py` 也送 `Cache-Control: no-cache`，但只對之後才進快取的檔案有效，更早的仍需靠版本參數或 Ctrl+Shift+R。
+v1.3.2 使用 components.js 處理未解析的標記，共用 ui-fallback 摺疊框。正文提取與視覺化快照都會排除該框。

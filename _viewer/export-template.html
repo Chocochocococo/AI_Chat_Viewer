@@ -6,24 +6,19 @@
 <title>__TITLE__</title>
 <style>
 /*__CSS__*/
-/* 單檔匯出版的版面調整 */
-html,body{height:auto}
-#app{display:flex;min-height:100vh;align-items:stretch}
-#main{flex:1;min-width:0}
-#treepanel{position:sticky;top:0;height:100vh;align-self:flex-start}
 .exp-note{max-width:852px;margin:0 auto 14px;font-size:13px;color:var(--fg2);
   border:1px dashed var(--line);border-radius:8px;padding:8px 12px}
 </style>
-</head>
+<link id="book-icon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2096%2096%22%3E%3Crect%20width%3D%2296%22%20height%3D%2296%22%20rx%3D%2218%22%20fill%3D%22%23ffffff%22%2F%3E%3Cg%20fill%3D%22%23ffffff%22%20stroke%3D%22%23233442%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%3Cpath%20d%3D%22M22%2033H18Q16%2033%2016%2035V65Q16%2067%2018%2067H39Q44%2070.5%2049%2067H70Q72%2067%2072%2065V35Q72%2033%2069%2033H65%22%20fill%3D%22%23233442%22%2F%3E%0A%0A%3Cpath%20d%3D%22M44%2066Q36%2058%2023%2059Q22%2059%2022%2058V28Q22%2027%2023%2027Q35%2026.5%2044%2033.5Q52%2026.5%2064.5%2027Q65.5%2027%2065.5%2028V58Q65.5%2059%2064%2059Q53%2058%2044%2066ZM44%2033.5V66%22%2F%3E%0A%3Cpath%20d%3D%22M73.5%2052.5C85%2049%2084%2065%2072%2067L72.5%2064C79.5%2062%2081%2053%2073.5%2055.5Z%22%2F%3E%0A%3Cpath%20d%3D%22M52%2049.5C52%2056%2052%2067%2055%2071Q57%2073.4%2063%2073.4Q69%2073.4%2071%2071C74%2067%2074%2056%2074%2049.5Q74%2046%2063%2046Q52%2046%2052%2049.5Z%22%2F%3E%0A%3Cellipse%20cx%3D%2263%22%20cy%3D%2249.5%22%20rx%3D%2211%22%20ry%3D%223.5%22%2F%3E%0A%3Cpath%20d%3D%22M53.5%2051Q63%2047%2072.5%2051Q63%2055%2053.5%2051%22%20fill%3D%22%23233442%22%20stroke%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20fill%3D%22none%22%2F%3E%0A%3Cpath%20d%3D%22M62%2047C64%2043%2057%2042%2061%2037M65.5%2047C68%2044%2063%2042%2065%2040%22%20fill%3D%22none%22%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E"></head>
 <body>
 <div id="app">
   <main id="main">
     <header id="chead">
-      <div class="ctitle-row">
-        <h2 id="ctitle"></h2>
-        <div class="chead-actions"><button id="btn-tree">分支圖</button></div>
+      <div class="headwrap">
+        <div class="heading"><h2 id="ctitle"></h2><div id="cmeta" class="cmeta"></div></div>
+        <div class="actions"><button id="btn-tree">分支圖</button></div>
       </div>
-      <div id="cmeta" class="cmeta"></div>
+
     </header>
     <div id="thread" class="thread"></div>
   </main>
@@ -50,17 +45,19 @@ const ASSETS = "__ASSETS__";
 const NAMES = "__NAMES__";
 const $ = s => document.querySelector(s);
 
+const preferences="__READING__";
+reading(preferences);
 const S = {
   path: pathToRoot(CONV, CONV.current_node || CONV.root),
   expanded: new Set(),
 };
-S.defaultPath = S.path.slice();
+S.defaultPath = S.path.slice();S.path=preferences.path;
 
 // 沒內嵌的檔案回傳空字串，core.js 會把它畫成灰色的「未內嵌」標籤
 const assetUrl = f => ASSETS[f] || '';
 
 function draw() {
-  $('#ctitle').textContent = CONV.title;
+  setConversationTitle($('#ctitle'),CONV.title);
   const meta = $('#cmeta');
   meta.textContent = '';
   const add = t => meta.appendChild(el('span', null, t));
@@ -73,9 +70,7 @@ function draw() {
   const thread = $('#thread');
   thread.textContent = '';
   const note = el('div', 'exp-note');
-  note.textContent = Object.keys(ASSETS).length
-    ? '這是離線單檔備份，包含全部分支，圖片與附件已內嵌。訊息上的 ‹ › 可切換版本，右上角「分支圖」看整棵樹。'
-    : '這是離線單檔備份，包含全部分支（未內嵌圖片，圖片連結無法開啟）。訊息上的 ‹ › 可切換版本。';
+  note.textContent='離線對話 · 含全部分支及 '+Object.keys(ASSETS).length+' 個內嵌圖片檔';
   thread.appendChild(note);
   thread.appendChild(renderThread(CONV, S.path, {
     asset: assetUrl,
@@ -86,11 +81,11 @@ function draw() {
       // 切換後讓同一則訊息留在畫面上原本的位置，不要跳走
       const oldEl = $(`#thread [data-node="${S.path[i]}"]`);
       const keepY = oldEl ? oldEl.getBoundingClientRect().top : null;
-      S.path = S.path.slice(0, i).concat(descend(CONV, id));
+      S.path = S.defaultPath[i]===id?S.defaultPath.slice():S.path.slice(0, i).concat(descend(CONV, id));
       draw();
       if (!$('#treepanel').hidden) drawTree();
       const newEl = $(`#thread [data-node="${id}"]`);
-      if (newEl && keepY !== null) scrollBy(0, newEl.getBoundingClientRect().top - keepY);
+      if (newEl && keepY !== null) $('#main').scrollBy(0, newEl.getBoundingClientRect().top - keepY);
       else if (newEl) newEl.scrollIntoView({ block: 'center' });
     },
   }));
@@ -100,9 +95,11 @@ function drawTree(recenter) {
   $('#tp-info').textContent =
     `${Object.keys(CONV.nodes).length} 節點 · ${leafCount(CONV)} 條分支`;
   renderTreeInto($('#tp-body'), CONV, S.path, id => {
-    S.path = pathThrough(CONV, id);
+    if(!S.path.includes(id))S.path=S.defaultPath.includes(id)?S.defaultPath.slice():pathThrough(CONV,id);
     draw();
-    drawTree();               // 不 recenter，維持樹的捲動位置
+    drawTree();
+    if(innerWidth<=1250)$('#treepanel').hidden=true;
+    $('#thread [data-node="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'center'}); // 不 recenter，維持樹的捲動位置
   }, { pathOnly: $('#tp-forks').checked, expanded: S.expanded,
        onToggle: id => { S.expanded.has(id) ? S.expanded.delete(id) : S.expanded.add(id); drawTree(); },
        recenter: !!recenter });

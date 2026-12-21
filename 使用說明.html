@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-Hant-TW"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 備份檢視器 · v1.4.3 使用說明</title>
+<style>
+:root{color-scheme:light dark;--page:#f5f6fa;--paper:#fff;--ink:#1e2c43;--body:#374659;--slate:#566682;--line:#dfe5ee;--wash:#f2f5fb;--blue:#3356b0;--teal:#12695e;--tint:#eaf6f2;--point:#e8eeff}
+@media screen and (prefers-color-scheme:dark){:root{--page:#12151c;--paper:#1c202a;--ink:#f4f6ff;--body:#dce1ec;--slate:#a6b2c8;--line:#343c4f;--wash:#262e3c;--blue:#a8bcff;--teal:#80e1c7;--tint:#193532;--point:#2a385a}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--body);font:16px/1.85 system-ui,"Microsoft JhengHei","PingFang TC",sans-serif;overflow-wrap:anywhere}
+main{max-width:1120px;margin:auto;padding:32px 30px 60px}header{position:relative;isolation:isolate;overflow:hidden;border-radius:20px;background:linear-gradient(115deg,#172339,#253b6e);color:#fff;padding:36px 46px 42px}
+.logo{display:flex;gap:10px;align-items:center;font-size:15px;font-weight:600}.logo svg{padding:0;background:#fff;border-radius:9px;color:#162742}.logo b{margin-left:6px;font-size:12px;color:#c7d8ff;border:1px solid #7286b2;border-radius:30px;padding:1px 11px}h1{font-size:clamp(30px,4vw,43px);line-height:1.3;margin:26px 0 10px;letter-spacing:.035em}header p{margin:0;color:#d5e0f9;font-size:15px}.art{position:absolute;right:4%;top:5%;height:90%;width:32%;z-index:-1}
+.quick{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}.quick a{font-weight:600;font-size:14px;border:1px solid #90a6ce77;background:#ffffff09;padding:7px 16px;color:#f4f7ff;border-radius:9px}.quick a:first-child{background:#a2e9d5;color:#122d35}.quick a:hover{box-shadow:0 0 0 2px #a2e9d5}
+.frame{display:grid;grid-template-columns:198px minmax(0,1fr);gap:30px;margin-top:28px;align-items:start}nav{position:sticky;top:24px;max-height:calc(100vh - 50px);overflow:auto}nav b{display:block;font-size:13px;padding:6px 13px 12px;color:var(--slate);letter-spacing:.15em}a{color:var(--blue);text-decoration:none}nav a{display:flex;align-items:center;gap:14px;color:var(--body);font-size:15px;padding:8px 13px;border-radius:9px}nav a:hover,nav a:focus-visible{background:var(--point);color:var(--blue)}nav span,h2 span{font:600 13px/1.2 ui-monospace,Consolas,monospace;color:var(--blue)}
+article{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:0 clamp(20px,4vw,46px)}section{padding:36px 0 26px;scroll-margin-top:12px}section+section{border-top:1px solid var(--line)}h2,h3,strong,b{color:var(--ink)}h2{font-size:24px;display:flex;align-items:center;gap:12px;line-height:1.5;margin:0 0 22px}h2 span,#faq h3 span{display:inline-grid;place-items:center;flex:none;background:var(--point);border-radius:9px;height:34px;width:34px}h3{font-size:18px;margin:24px 0 8px;line-height:1.6}p{margin:10px 0}aside,blockquote{background:var(--tint);padding:12px 18px;border-left:3px solid var(--teal);border-radius:0 10px 10px 0;margin:20px 0}blockquote p{margin:0}blockquote strong{color:var(--teal)}ul,ol{padding-left:1.5em;margin:12px 0}li{padding-left:5px;margin:9px 0}li::marker{font-weight:700;color:var(--blue)}code,kbd{background:var(--wash);border-radius:5px;padding:2px 5px;font: .9em/1.65 ui-monospace,Consolas,monospace;color:var(--blue)}.table{border:1px solid var(--line);border-radius:12px;overflow:auto;margin:18px 0}table{width:100%;border-collapse:collapse;text-align:left;font-size:15px}th,td{padding:12px 15px;vertical-align:top}th{color:var(--slate);background:var(--wash);font-size:14px}td{border-top:1px solid var(--line)}td:first-child{font-weight:600;color:var(--ink);width:27%}#export td:first-child{width:20%}#export td:nth-child(2){width:30%}#files td:first-child{width:39%}.top{display:block;text-align:right;font-size:13px;color:var(--slate);margin-top:16px}.top:hover{text-decoration:underline}.demo{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:16px;background:var(--wash);border-radius:12px;margin-bottom:20px;font-size:14px}.demo b{margin-right:10px}.demo span{width:31px;line-height:31px;text-align:center;border-radius:7px;background:var(--paper);color:var(--slate)}.demo .yes{background:#365fc5;color:white}.demo small{color:var(--blue);margin-left:8px;font-size:14px}#faq h3{display:flex;align-items:center;gap:10px}#faq h3 span{font:600 14px/1.2 system-ui;display:grid;color:var(--teal);background:var(--tint);width:27px;height:27px}#faq p{padding-left:37px}
+@media(max-width:840px){main{padding:14px}.frame{display:block;margin-top:16px}nav{position:static;max-height:none;display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:16px}nav b{display:none}nav a{font-size:14px;padding:6px;gap:5px}header{padding:26px}.art{opacity:.24}.quick a{padding:7px 11px}}
+@media(max-width:570px){body{font-size:15px}main{padding:9px}header{padding:22px 18px}.art{display:none}nav{grid-template-columns:repeat(2,1fr)}article{padding:0 15px}section{padding:25px 0 18px}h2{font-size:20px}h3{font-size:17px}th,td{padding:10px 8px;font-size:14px}#export td:first-child{width:auto}#export td:nth-child(2){width:23%}.demo b{width:100%}.demo span{width:25px;line-height:26px}.demo{gap:5px}.quick{gap:7px}.quick a{font-size:13px}.table{border-radius:8px}}
+@page{size:A4;margin:16mm}
+@media print{body{font-size:10.5pt;line-height:1.55;background:white}main,article,header,section{padding:0;border:0}header,.logo b,header p{background:white;color:black}.quick,nav,.art,.top,.logo svg{display:none}.frame{display:block}h1{font-size:23pt;margin:5px 0}h2{font-size:16pt;margin:18px 0 12px}h3{font-size:12pt;margin:14px 0 5px}h2,h3,th{break-after:avoid}tr,li,blockquote,.demo{break-inside:avoid}th,td{padding:6px 9px;font-size:10pt}.table{overflow:visible}section+section{margin-top:15px}.demo .yes{color:black;border:1px solid black}}
+</style></head>
+<body><main id="top"><header>
+<div class="logo"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 96 96"><g fill="#fff" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 33H18Q16 33 16 35V65Q16 67 18 67H39Q44 70.5 49 67H70Q72 67 72 65V35Q72 33 69 33H65" fill="currentColor"/>
+<path d="M22 30.5 Q19 30 19 32 V64 Q32 60.5 44 66 Q55 61 69 64 V32 Q69 30 65.5 30.5"/>
+<path d="M44 66Q36 58 23 59Q22 59 22 58V28Q22 27 23 27Q35 26.5 44 33.5Q52 26.5 64.5 27Q65.5 27 65.5 28V58Q65.5 59 64 59Q53 58 44 66ZM44 33.5V66"/>
+<path d="M73.5 52.5C85 49 84 65 72 67L72.5 64C79.5 62 81 53 73.5 55.5Z"/>
+<path d="M52 49.5C52 56 52 67 55 71Q57 73.4 63 73.4Q69 73.4 71 71C74 67 74 56 74 49.5Q74 46 63 46Q52 46 52 49.5Z"/>
+<ellipse cx="63" cy="49.5" rx="11" ry="3.5"/>
+<path d="M53.5 51Q63 47 72.5 51Q63 55 53.5 51" fill="currentColor" stroke="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" stroke="#fff" stroke-width="3.5" fill="none"/>
+<path d="M62 47C64 43 57 42 61 37M65.5 47C68 44 63 42 65 40" fill="none"/>
+</g></svg>AI 備份檢視器<b>v1.4.3</b></div>
+<h1>使用說明</h1><p>從首頁匯入 ChatGPT、Claude 與 Gemini 備份，找回對話，挑選文章存成長圖。</p>
+<div class="quick"><a href="#start">安裝與更新 ↘</a><a href="#png">匯出長圖 ↘</a><a href="#faq">排除問題 ↘</a></div>
+<svg class="art" viewBox="0 0 320 232" fill="none" aria-hidden="true">
+<circle cx="178" cy="116" r="103" stroke="#799bdb" opacity=".33" stroke-dasharray="3 5"/><circle cx="178" cy="116" r="82" fill="#a0bcff" opacity=".08"/>
+<g transform="rotate(7 205 118)"><rect x="135" y="44" width="135" height="162" rx="15" fill="#385489" stroke="#7a9ad6"/><path d="M160 73h85m-85 18h65m-65 18h80m-80 18h38" stroke="#bdcefa" stroke-width="5" stroke-linecap="round"/></g>
+<g transform="rotate(-6 146 129)"><path d="M65 81a13 13 0 0 1 13-13h114a13 13 0 0 1 13 13v78a13 13 0 0 1-13 13h-85l-28 20v-20h-1a13 13 0 0 1-13-13z" fill="#ecf1ff"/><path d="M92 95h62m-62 20h91m-91 20h79" stroke="#49699d" stroke-width="6" stroke-linecap="round"/></g>
+<circle cx="220" cy="165" r="28" fill="#9ae3ce"/><path d="m208 165 8 8 16-17" stroke="#173854" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</header><div class="frame"><nav aria-label="章節目錄"><b>章節目錄</b><a href="#start"><span>01</span>更新與安裝</a><a href="#find"><span>02</span>搜尋與收藏</a><a href="#read"><span>03</span>閱讀設定</a><a href="#export"><span>04</span>匯出格式</a><a href="#png"><span>05</span>PNG 長圖</a><a href="#visual"><span>06</span>視覺與互動</a><a href="#files"><span>07</span>資料與空間</a><a href="#faq"><span>08</span>常見問題</a><a href="#release"><span>09</span>更新重點</a></nav><article><section id="start"><h2><span>01</span>更新與第一次使用</h2><h3>已在用 v1.2 至 v1.4.2-fix-2</h3>
+<ol>
+<li>關掉舊版的檢視器分頁，回到命令視窗按 <strong>Ctrl+C</strong>。</li>
+<li>把新版程式 ZIP 解壓縮到另一個資料夾。平常雙擊啟動的人，只要把新版 <code>AI備份檢視器.exe</code> 複製到原本的位置，取代舊檔。</li>
+<li>重新開啟，在首頁圖示旁確認顯示 <strong>v1.4.3</strong>。星號和顯示名稱會沿用。從 v1.4.1 升級，程式會沿用原有對話並建立 Gemini 檔案庫。建議把原始 Takeout ZIP 一起放回，方便補齊先前未配對的檔案。</li>
+</ol>
+<blockquote>
+<p><strong>請保留原本的 <code>export</code> 和 <code>_viewer</code> 資料夾。</strong> 使用 Python 版時，合併新版 <code>_viewer</code> 並取代同名程式檔，同時更新上層的兩份使用說明。</p>
+</blockquote>
+<h3>第一次使用 Windows 版</h3>
+<ol>
+<li>將檢視器解壓縮到可以寫入的資料夾，例如 <code>D:\AI備份</code>。</li>
+<li>把 ChatGPT、Claude 或 Google Takeout 的<strong>原始備份 ZIP</strong> 放在執行檔旁邊。三家的 ZIP 可以一起放，不用自行解壓。還沒有備份時，可直接開啟程式查看首頁教學。</li>
+<li>雙擊 <code>AI備份檢視器.exe</code>。第一次需解壓及建立索引，完成後會自動開啟瀏覽器。</li>
+<li>閱讀時請讓命令視窗保持開啟。用完回到該視窗按 <strong>Ctrl+C</strong> 結束。</li>
+</ol>
+<p><strong>以後要加入新備份</strong>，先關閉程式，把新的 ZIP 放到同一層，再啟動一次。保留舊批次可讀取只出現在舊備份的對話。相同對話會保留較新的版本。</p>
+<h3>首頁與三家的備份方式</h3>
+<p>正常啟動會先進入首頁。點左上角的書本與咖啡杯圖示就能回來。按「開始閱讀」會打開目前清單的第一筆，也可以直接點左欄標題。若曾收藏特定對話網址，使用該網址仍會開啟指定對話。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>服務</th>
+<th>申請方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="https://help.openai.com/zh-hant/articles/7260999-exporting-your-chatgpt-history-and-data">ChatGPT</a></td>
+<td>在網頁版點頭像 → 設定 → 資料控管 → 匯出資料 → 確認匯出。</td>
+</tr>
+<tr>
+<td><a href="https://support.claude.com/en/articles/9450526-export-your-claude-data">Claude</a></td>
+<td>在網頁版或桌面版點帳戶 → 設定 → 隱私 → 匯出資料。新版會分成好幾個 ZIP（<code>conversations-000.zip</code>、<code>projects-000.zip</code>…），全部放在執行檔旁邊即可，用不到的會自動略過。</td>
+</tr>
+<tr>
+<td><a href="https://support.google.com/gemini/answer/16920332?hl=zh-Hant">Gemini</a></td>
+<td>從 Google 匯出的「我的活動」取得聊天紀錄，建議使用 JSON。</td>
+</tr>
+</tbody></table></div>
+<p><strong>ChatGPT 的 GPTs 與專案名稱</strong>　如果備份只含識別碼，清單會顯示「GPT 1」「專案 1」等編號。在「全部專案」選取項目，按旁邊的鉛筆就能命名。名稱只存於這台電腦。</p>
+<h3>匯入 Gemini 活動</h3>
+<ol>
+<li>開啟 <a href="https://takeout.google.com/">Google 匯出</a>，按「取消全選」，勾選 <strong>我的活動</strong>。</li>
+<li>點「包含所有活動資料」，取消全選，只勾選 <strong>Gemini 系列應用程式</strong>，再按確定。如果看到「多種格式」，請選 JSON。</li>
+<li>按下一步，選擇匯出一次、檔案格式 ZIP，建立匯出。下載後放在執行檔旁，關閉再重開程式。</li>
+<li>在左欄選 Gemini。按對話連結或編號合併問答，沒有識別資料時逐筆顯示。多個對話連結以第一個可辨識的連結為準。會略過已知的評分及管理事件。</li>
+</ol>
+<p><strong>三種放法任選一種</strong>，都放在 <code>AI備份檢視器.exe</code> 旁，然後在原本的命令視窗按 Ctrl+C，再開啟程式。只重新整理網頁不會重新掃描。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>放在程式旁的項目</th>
+<th>能讀取的內容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>原始 Takeout ZIP（建議）</td>
+<td>活動文字，以及能依檔名精確配對的圖片與文字附件。</td>
+</tr>
+<tr>
+<td><code>Takeout</code> 或 <code>Gemini Apps</code> 資料夾</td>
+<td>保留原本的目錄結構及附件，可讀取同目錄中能配對的檔案。</td>
+</tr>
+<tr>
+<td><code>我的活動.json</code> 或 <code>MyActivity.json</code></td>
+<td>只讀文字。單一 JSON 無須另行壓縮。</td>
+</tr>
+</tbody></table></div>
+<p>常見相對路徑是 <code>Takeout/我的活動/Gemini Apps/我的活動.json</code>。另試讀部分活動 HTML。已匯入的問答會依來源對話、時間和內容去重。若 Google 未保留文字回覆，會在提問旁標示「備份未含文字回覆」。沒有對應檔案的附件、原始分支、刪除的內容都無法從紀錄重建。圖片與文字附件會收在 Gemini 檔案庫。</p>
+<p><strong>為什麼 Gemini 的標題這麼長？</strong>　Google 活動資料沒有原始對話標題時，會取第一則提問的前 70 個字元代替。標題會隨字數與閱讀區寬度縮放，最多兩行。滑鼠停留可查看完整代用標題，原始提問保留在對話內。點標題旁的鉛筆就能自行改名。</p>
+<h3>Gemini 檔案庫</h3>
+<p>從左下角「檔案庫」切換到「Gemini」分頁。在 Gemini 對話中點開時會直接進入該分頁。</p>
+<ul>
+<li>可依檔名或來源對話搜尋，篩選圖片、文件或未配對項目，按日期、檔名或大小排序。</li>
+<li>點縮圖開啟原檔，按「下載原檔」儲存，點卡片上的來源標題回到對話。</li>
+<li><strong>未配對</strong>代表檔案在活動資料夾內，但找不到確切對應的對話。沒有對話時間的檔案歸在「未標日期」。不以相似檔名猜測對話來源。</li>
+<li>支援 JPG、PNG、WebP、GIF、TXT 與 MD。部分 HEIC 檔案可下載，能否預覽取決於瀏覽器。單獨的 JSON 沒有檔案本體。</li>
+<li>若先前已移走 Takeout ZIP，檢視器仍能列出已匯入的附件。要補齊未配對的檔案，可把原始 ZIP 放回程式旁再重新啟動。</li>
+</ul>
+<h3>Claude 的專案文件與成品</h3>
+<p>左下角「檔案庫」切換到「Claude」分頁，上方可再分成三類：</p>
+<ul>
+<li><strong>專案</strong>　上傳到 Claude 專案的文件與自訂指示（來自 <code>projects-000.zip</code>，或舊版單一 ZIP 裡的專案）。</li>
+<li><strong>Artifact</strong>　對話中做出的 Artifact 和建立的檔案，依對話分組，只列最後一版。網頁與 SVG 可直接預覽，Markdown 會排版，其他顯示原文。按「開啟對話」回到原本的對話；在 Claude 對話中點「檔案庫」會直接停在該對話的 Artifact。</li>
+<li><strong>Claude Code</strong>　<code>claude_code_cloud-000.zip</code> 裡雲端 Claude Code 寫出的檔案，依工作階段分組。只修改過、沒有完整寫出過的檔案（原本就在專案裡的程式碼）拼不回全文，不會列出。</li>
+</ul>
+<p>Artifact 後來的修改在備份裡只記「把哪段換成哪段」，檢視器會依序套回去。若有一段對不上，會標示「可能不是最後一版」。Claude 匯出不含你上傳的檔案本體，所以 ChatGPT 分頁不會出現 Claude 的檔案。</p>
+<h3>舊版與其他系統</h3>
+<ul>
+<li><strong>v1.1 升級</strong>　保留舊資料夾，在新資料夾重新匯入歷次原始 ZIP。要沿用名稱，可先複製 <code>settings.json</code> 和 <code>project-names.json</code> 到新的 <code>_viewer</code>。若只剩索引，請在完整副本上更新，避免加入新備份重建。</li>
+<li><strong>Python 版</strong>　使用 Python 3.8 以上，無須額外安裝套件。Windows 可執行 <code>_viewer/啟動檢視器.cmd</code>，macOS 或 Linux 可在主程式資料夾執行 <code>sh _viewer/start.sh</code>。</li>
+</ul>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="find"><h2><span>02</span>找對話、切分支與收藏</h2><div class="table"><table>
+<thead>
+<tr>
+<th>想做的事</th>
+<th>在哪裡操作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>找標題</td>
+<td>按 <strong>/</strong> 跳到搜尋框，選「標題」後輸入關鍵字。</td>
+</tr>
+<tr>
+<td>找正文</td>
+<td>按 <strong>Enter</strong> 或點「全文」，會搜尋索引中的各條分支。點選結果可跳到命中的分支。</td>
+</tr>
+<tr>
+<td>縮小範圍</td>
+<td>左欄可選 ChatGPT、Claude、Gemini、專案、「有分支」或「星號」。找不到時先取消篩選。</td>
+</tr>
+<tr>
+<td>修改標題</td>
+<td>開啟對話，點標題旁的鉛筆，輸入新標題後按 <strong>Enter</strong> 或「儲存」。按 <strong>Esc</strong> 取消。</td>
+</tr>
+<tr>
+<td>還原標題</td>
+<td>再點鉛筆，選「還原原標題」。若 Gemini 備份沒有標題，就會恢復成提問開頭。</td>
+</tr>
+<tr>
+<td>收藏對話</td>
+<td>點標題旁的 <strong>☆</strong> 加入收藏，再按一次取消。左欄「星號」可集中查看。</td>
+</tr>
+<tr>
+<td>換一版回答</td>
+<td>用訊息旁的版本箭頭，或點右上角「分支圖」選節點。匯出前先確認目前路徑。</td>
+</tr>
+<tr>
+<td>複製一則</td>
+<td>AI 回覆的「複製」靠左，使用者氣泡的按鈕靠右。只取正文，略過思考、附件和無法顯示的標記。</td>
+</tr>
+<tr>
+<td>找附件</td>
+<td>左下角「檔案庫」可切換「ChatGPT」、「Claude」與「Gemini」分頁。Claude 分頁再分「專案」、「Artifact」、「Claude Code」。</td>
+</tr>
+</tbody></table></div>
+<p>標題以平台和對話 ID 記在本機的 <code>_viewer/settings.json</code>。同一個 ID 再匯入仍會套用，原始備份保持原樣。標題搜尋、排序、重新開啟的檔案庫和後續匯出都會使用新標題。先前已匯出的檔案不會改變。</p>
+<p><strong>Ctrl+B</strong> 可收合或展開側欄。<strong>Esc</strong> 可關閉面板，在搜尋框內則可清除搜尋。</p>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="read"><h2><span>03</span>調整閱讀畫面</h2><p><strong>側欄寬度</strong>　電腦上拖曳左欄右緣，放開就會記住寬度。雙擊分隔線還原為 328 像素。鍵盤可用 Tab 選取分隔線，以左右鍵微調，按住 Shift 加大步幅，Home 還原。窄視窗自動切換成浮動側欄。</p>
+<p><strong>外觀設定</strong>　首頁按「外觀設定」，或在對話頁按 Aa。</p>
+<p>點右上角 <strong>Aa</strong>，也可以從左下角的「外觀與顯示名稱」開啟閱讀設定。</p>
+<ul>
+<li><strong>外觀</strong>　選擇深色、淺色或跟隨系統。內文字級可調整為 12～30 px，按「重設」回到 17 px。</li>
+<li><strong>精簡版面</strong>　清單附上目前分支最後一則訊息的預覽。大於 1250 px 的寬螢幕可以常駐右側分支圖。</li>
+<li><strong>顯示名稱</strong>　可替這段對話的雙方取名。勾選「套用到畫面」即可在閱讀時看到，按「設為全域預設」可沿用到其他對話。原始備份不會改動。</li>
+<li><strong>使用說明</strong>　點版本號旁的書本圖示即可開啟本手冊，也可以直接雙擊資料夾裡的 <code>使用說明.html</code>。</li>
+</ul>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="export"><h2><span>04</span>選擇匯出格式</h2><p>先打開一段對話，再點右上角的「匯出」。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>格式</th>
+<th>適合用途</th>
+<th>會帶走的內容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>PNG</strong></td>
+<td>分享某幾則文章</td>
+<td>自選回覆，排成一張長圖。可加上提問、名稱和視覺卡片。</td>
+</tr>
+<tr>
+<td><strong>HTML</strong></td>
+<td>保留分支與互動</td>
+<td>整段對話的所有分支，可選擇內嵌圖片。開啟時先顯示匯出時的路徑。</td>
+</tr>
+<tr>
+<td><strong>Markdown</strong></td>
+<td>繼續寫稿或編輯</td>
+<td>目前路徑的文字，可能保留原始標記。</td>
+</tr>
+<tr>
+<td><strong>JSONL</strong></td>
+<td>匯入 SillyTavern</td>
+<td>多版本對話資料，可能含原始標記。</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p><strong>分享前先確認範圍。</strong> HTML 會包含其他分支、原始訊息與部分視覺化原始碼。若只想分享選中的幾段文字，建議先看 PNG 預覽。</p>
+</blockquote>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="png"><h2><span>05</span>把第 2～6 則回答存成長圖</h2><div class="demo" aria-label="範例，勾選第2到第6則回答"><b>AI 回覆</b><span class="">1</span><span class="yes">2</span><span class="yes">3</span><span class="yes">4</span><span class="yes">5</span><span class="yes">6</span><span class="">7</span><small>已選 5 則</small></div><ol>
+<li>先切到想保存的分支。如果文章裡有可切換的簡訊、分頁或選項，先選好要呈現的狀態。</li>
+<li>點 <strong>匯出 → PNG</strong>。將起點設為 <strong>2</strong>、終點設為 <strong>6</strong>，就會選取五則 AI 回覆。也可以逐則勾選不連續的內容。</li>
+<li>只要文章就維持「包含對應的使用者提問」未勾選。需要標題或雙方名稱時，再勾選對應選項。</li>
+<li>保持「保留視覺化排版」勾選，讓可支援的卡片和圖表插回文章。只想要文字時可取消勾選。</li>
+<li>選紙色、字體、字級和寬度。確認預覽下方的回覆數、實際像素和視覺區塊數，按 <strong>下載 PNG</strong>。</li>
+</ol>
+<p><strong>圖片寬度</strong>預設 1080 px，可輸入 640～2560 的整數，或使用滑桿及快速按鈕。寬度增加後，每行可容納較多文字。閱讀設定裡的字級與圖片字級可分別調整。</p>
+<p><strong>長圖限制</strong>　高度上限為 250,000 px。圖片過長時，部分相簿或看圖軟體可能打不開。可增加寬度、降低字級，或分幾次選取較短的範圍。</p>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="visual"><h2><span>06</span>視覺卡片與互動內容</h2><div class="table"><table>
+<thead>
+<tr>
+<th>備份裡有什麼</th>
+<th>可以怎麼看</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>簡訊、步驟、表格、時間軸</td>
+<td>支援的排版會直接顯示。部分選項可切換，重新載入或切換分支會重設。</td>
+</tr>
+<tr>
+<td>股價數列、圖表資料</td>
+<td>可依備份資料重畫部分折線圖、長條圖、散點圖與圓餅圖。數值來自當時的備份，不會連線查價。</td>
+</tr>
+<tr>
+<td>HTML、SVG、部分 Claude Artifact</td>
+<td>先看靜態預覽。可信的內容可按「啟動互動」，也能放大、停止或查看原始碼。</td>
+</tr>
+<tr>
+<td>缺少原圖、僅有搜尋描述或代號</td>
+<td>可展開提示看說明。有「載入本機檔案」時可暫時預覽手邊的檔案，這項操作不會寫回備份或匯出檔。</td>
+</tr>
+<tr>
+<td>無法解析的引用或版面標記</td>
+<td>點「無法顯示，按此查看原文」可展開。即使已展開，複製正文與 PNG 都會略過該段。</td>
+</tr>
+</tbody></table></div>
+<p>PNG 會固定目前畫面，卡片沿用檢視器配色。複雜版面可能只保留可讀文字。思考框、附件、外部資源與獨立遊戲視窗不會擷取。需保留可操作的內容時請選 HTML。</p>
+<p>依賴原平台服務、線上套件或缺少程式檔的內容，離線時可能無法完整還原。請只對信任的內容啟動互動。舊版單檔 HTML 需重新匯出才會套用新版顯示方式。</p>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="files"><h2><span>07</span>資料保存與空間管理</h2><p>在 <strong>閱讀設定 → 查看用量</strong> 檢查索引、解壓資料與附件、仍放在程式旁的已匯入 ZIP。統計不含瀏覽器快取與程式暫存。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>檔案或資料夾</th>
+<th>用途與處理方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>export/</code></td>
+<td>原始對話批次與附件。請保留，後續重建索引會用到。</td>
+</tr>
+<tr>
+<td><code>_viewer/data/</code></td>
+<td>閱讀清單、對話、全文索引、專案文件與成品。請保留。</td>
+</tr>
+<tr>
+<td><code>_viewer/settings.json</code></td>
+<td>外觀、顯示名稱及個人星號。</td>
+</tr>
+<tr>
+<td><code>_viewer/project-names.json</code></td>
+<td>自訂專案名稱。</td>
+</tr>
+<tr>
+<td><code>_viewer/imported.json</code></td>
+<td>已匯入的 ZIP 紀錄，可避免每次開啟重複解壓。</td>
+</tr>
+<tr>
+<td>原始備份 ZIP</td>
+<td>確認對話和附件都能讀取後，可移到其他磁碟妥善備存。</td>
+</tr>
+</tbody></table></div>
+<p><strong>換電腦</strong>時，關閉檢視器後搬移整個資料夾，保留原本的相對位置。只想分享工具時，請使用未匯入資料的正式版 ZIP。</p>
+<p>程式在本機建立索引，瀏覽器透過 <code>127.0.0.1</code> 讀取。檢視器不會主動上傳對話，點選外部連結仍會開啟網站。Windows 執行檔未加數位簽章。</p>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="faq"><h2><span>08</span>常見問題</h2><h3><span>Q</span>雙擊後瀏覽器沒有打開</h3>
+<p>確認已解壓檢視器、原始備份 ZIP 和執行檔放在同一層。若命令視窗已顯示本機網址，請複製該網址到瀏覽器。連接埠可能因其他程式占用而改變。</p>
+<h3><span>Q</span>更新後仍看到舊介面</h3>
+<p>確認舊命令視窗已關閉，重新啟動新版執行檔。按 <strong>Ctrl+Shift+R</strong> 重新整理，在閱讀設定確認版本。只更新前端檔案無法改變舊執行檔內的介面。</p>
+<h3><span>Q</span>新備份沒有出現</h3>
+<p>確認沒有把檢視器本身的 ZIP 當成對話備份。程式以檔名及大小辨識已匯入檔案。確定是不同的新備份卻剛好同名同大小時，可改用含日期的新檔名。已匯入的同一份 ZIP 請避免隨意改名。</p>
+<p>若原本的資料夾直接放著 <code>conversations.json</code> 或分片 JSON，程式會以舊版方式讀取，略過 ChatGPT 與 Claude 的 ZIP 自動匯入。請保留舊資料，在新資料夾中放入歷次備份 ZIP。</p>
+<h3><span>Q</span>Gemini 清單是空的</h3>
+<p>先確認 ZIP 中有「我的活動」下的 Gemini 活動檔。只匯出 Gems 不會取得歷史問答。若 HTML 未辨識，請再試 JSON。回報問題時只需附壓縮檔內的相對路徑及一兩筆已遮去私密內容的範例，請保留欄位名稱和資料結構。</p>
+<h3><span>Q</span>轉檔沒有完成</h3>
+<p>先看命令視窗的錯誤訊息。確認磁碟有空間同時存放新舊索引、資料夾可寫入，且沒有其他檢視器正在更新同一份資料。轉檔失敗時，有可用舊索引就會先開啟。排除問題後重新啟動，請勿先刪除舊資料夾。</p>
+<h3><span>Q</span>看得到文章，卻無法複製或下載</h3>
+<p>檢查命令視窗是否仍在執行，並確認瀏覽器允許剪貼簿和下載。可先手動選取文字複製。若只有長圖失敗，請縮小回覆範圍後重試。</p>
+<a class="top" href="#top">回到頂端 ↑</a></section><section id="release"><h2><span>09</span>v1.4.3 更新重點</h2><ul>
+<li>首頁和左上角換成書本與咖啡杯，切換淺色或深色時同步反白。Windows 程式檔使用固定的白底深色版。</li>
+<li>ChatGPT、Claude、Gemini 都可以修改對話標題，隨時可還原。</li>
+<li>單獨匯入可讀的 Claude 專案或 Claude Code 成品，也能從首頁直接開啟檔案庫。</li>
+<li>搜尋 Claude 檔案內容時，減少同時載入的檔案數。切換搜尋條件後會停止排入上一輪的工作。</li>
+</ul>
+<h3>v1.4.2-fix-2 更新重點</h3>
+<ul>
+<li>檔案庫的分頁改為「ChatGPT」、「Claude」、「Gemini」，修正分頁文字被擠成兩行的問題。</li>
+<li>Claude 分頁分成「專案」、「Artifact」、「Claude Code」三類，可預覽、搜尋內容並回到對話。</li>
+<li>支援 Claude 新版拆分匯出的 <code>projects-000.zip</code> 與 <code>claude_code_cloud-000.zip</code>。第一次開啟新版會自動重建一次索引。</li>
+</ul>
+<h3>v1.4.2 更新重點</h3>
+<ul>
+<li>首頁補上 ChatGPT 專案、自訂 GPT 名稱與 Gemini 標題的說明。長標題自動縮放，避免蓋住日期和訊息數。</li>
+<li>新增 Gemini 檔案庫，支援搜尋、分類、下載與回到來源對話。</li>
+<li>修正群聊卡片分隔文字、名字首字和成員頭像的讀取。之前匯出的 HTML 需重新匯出才會套用。</li>
+</ul>
+<h3>沿用的 v1.4.1 改善</h3>
+<ul>
+<li>新增 Gemini 活動 JSON、解壓資料夾匯入及部分附件支援。排除評分等管理活動，標示沒有文字回覆的提問。</li>
+<li>修正群聊視覺卡片的中文姓名、暱稱查詢和頭像寬度。舊對話重新開啟即可套用，先前已匯出的 HTML 需要重新匯出。</li>
+</ul>
+<h3>沿用的 v1.4.0 改善</h3>
+<ul>
+<li><strong>首頁</strong>　加入三家備份教學、實際匯入數量與索引更新時間。啟動時不會自動打開最新對話。</li>
+<li><strong>側欄</strong>　可拖曳、記住寬度、雙擊還原，並依視窗空間調整。</li>
+<li><strong>Gemini 活動</strong>　可讀取部分 Google Takeout 活動，支援篩選、全文搜尋、收藏、複製與匯出。</li>
+</ul>
+<h3>沿用的 v1.3.4 改善</h3>
+<ul>
+<li><strong>圖表</strong>　支援以 Chart 的 content 欄位儲存的圖表規格。折線圖與長條圖可顯示多組數列、單位、指定的縱軸範圍和圖表註解。把游標移到圖上，或點圖後按左右方向鍵查看各期數值。</li>
+<li><strong>互動試算</strong>　部分內含價格、數量和公式的卡片可隨預算切換更新表格、合計及比例。只使用備份內的資料，無法補齊遺失的價格或執行任意指令。</li>
+<li><strong>從 v1.3.3 更新</strong>　既有索引可沿用。重開對話即可套用新版顯示方式。已匯出的單檔 HTML 請重新匯出。</li>
+</ul>
+<h3>沿用的 v1.3.3 改善</h3>
+<ul>
+<li><strong>匯入</strong>　已匯入的 ZIP 可直接略過。改善資料夾名稱含中括號時的辨識，解壓中斷時不會把未完成的批次交給轉檔程式。</li>
+<li><strong>索引</strong>　先建立新索引，完成後才替換。混合備份若有一方轉檔失敗，保留上次完成的索引。</li>
+<li><strong>閱讀</strong>　減少清單重繪，修正快速切換對話時舊請求失敗可能蓋掉新畫面的問題。閱讀設定加入使用說明入口。</li>
+<li><strong>搜尋與匯出</strong>　全文搜尋只擷取會顯示的摘要。長圖分段時只處理與該段重疊的內容。HTML 匯出減少重複轉換。</li>
+<li><strong>相容性</strong>　保留先前修正的 Claude 佔位文字處理、專案知識庫、附件辨識、分支預覽與圖示按需載入。舊索引可沿用，轉檔端的修正會在下次重建時套用。</li>
+</ul>
+<a class="top" href="#top">回到頂端 ↑</a></section></article></div></main></body></html>
